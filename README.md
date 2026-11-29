@@ -97,9 +97,29 @@ with reason `no version supplied`.
 
 ## Examples
 
+`file-resource` is not a built-in Concourse resource type: every pipeline
+that uses it must register the image first via a `resource_types:` block
+(the `registry-image` base type ships with Concourse):
+
+```yaml
+resource_types:
+- name: file-resource
+  type: registry-image
+  source:
+    repository: xnitinx/file-resource
+    tag: latest
+```
+
 ### Watch a file, strict
 
 ```yaml
+resource_types:
+- name: file-resource
+  type: registry-image
+  source:
+    repository: xnitinx/file-resource
+    tag: latest
+
 resources:
 - name: feed
   type: file-resource
@@ -118,6 +138,13 @@ jobs:
 ### Cheap republish trigger (non-strict)
 
 ```yaml
+resource_types:
+- name: file-resource
+  type: registry-image
+  source:
+    repository: xnitinx/file-resource
+    tag: latest
+
 resources:
 - name: republished
   type: file-resource
@@ -129,6 +156,13 @@ resources:
 ### Trigger-only for a huge file
 
 ```yaml
+resource_types:
+- name: file-resource
+  type: registry-image
+  source:
+    repository: xnitinx/file-resource
+    tag: latest
+
 resources:
 - name: huge-feed
   type: file-resource
