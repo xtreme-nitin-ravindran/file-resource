@@ -14,8 +14,6 @@ With `skip_download: true` the resource becomes trigger-only: Concourse
 versions and triggers without ever pulling the payload into the worker,
 leaving the fetch to an out-of-band process.
 
-It is a drop-in replacement for `jgriff/http-resource` for single-file use
-cases.
 
 ## Source Configuration
 
