@@ -9,24 +9,26 @@ package resource_test
 // never "null").
 
 import (
+	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
 	"sync"
 	"sync/atomic"
 
-	"github.com/onsi/ginkgo/v2"
-	"github.com/onsi/gomega"
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
 
 	"github.com/xtreme-nitin-ravindran/file-resource/resource"
 )
 
 const sha256Hello = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
 
-var _ = ginkgo.Describe("check", func() {
-	ginkgo.Describe("strict mode (the default)", func() {
-		ginkgo.It("seeds a hash baseline on the first check with one unconditional GET", func() {
+var _ = Describe("check", func() {
+	Describe("strict mode (the default)", func() {
+		It("seeds a hash baseline on the first check with one unconditional GET", func() {
 			srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("ETag", `"ignored-in-strict"`)
 				_, _ = w.Write([]byte("hello"))
@@ -35,17 +37,17 @@ var _ = ginkgo.Describe("check", func() {
 			stderr := new(strings.Builder)
 			src := resource.Source{URL: srv.URL + "/feed.bin"} // strict unset ⇒ default true
 			got, err := resource.Check(resource.CheckRequest{Source: src}, stderr)
-			gomega.Expect(err).NotTo(gomega.HaveOccurred())
-			gomega.Expect(got).To(gomega.Equal([]resource.Version{{Kind: resource.KindHash, Value: sha256Hello}}))
+			Expect(err).NotTo(HaveOccurred())
+			Expect(got).To(Equal([]resource.Version{{Kind: resource.KindHash, Value: sha256Hello}}))
 
-			gomega.Expect(srv.count()).To(gomega.Equal(1), "the baseline check makes exactly one request")
+			Expect(srv.count()).To(Equal(1), "the baseline check makes exactly one request")
 			req := srv.all()[0]
-			gomega.Expect(req.Method).To(gomega.Equal(http.MethodGet), "strict check sends an unconditional GET")
-			gomega.Expect(req.Header.Get("If-None-Match")).To(gomega.BeEmpty(), "strict check never sends If-None-Match")
-			gomega.Expect(stderr.String()).To(gomega.BeEmpty(), "small strict files must not warn")
+			Expect(req.Method).To(Equal(http.MethodGet), "strict check sends an unconditional GET")
+			Expect(req.Header.Get("If-None-Match")).To(BeEmpty(), "strict check never sends If-None-Match")
+			Expect(stderr.String()).To(BeEmpty(), "small strict files must not warn")
 		})
 
-		ginkgo.It("fires only when the content hash changes", func() {
+		It("fires only when the content hash changes", func() {
 			var mu sync.Mutex
 			body := "abc"
 			srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
@@ -59,41 +61,41 @@ var _ = ginkgo.Describe("check", func() {
 			stderr := new(strings.Builder)
 			src := resource.Source{URL: srv.URL + "/f.bin"}
 
-			ginkgo.By("seeding the baseline")
+			By("seeding the baseline")
 			first, err := resource.Check(resource.CheckRequest{Source: src}, stderr)
-			gomega.Expect(err).NotTo(gomega.HaveOccurred())
-			gomega.Expect(first).To(gomega.Equal([]resource.Version{{Kind: resource.KindHash, Value: sha256hex("abc")}}))
+			Expect(err).NotTo(HaveOccurred())
+			Expect(first).To(Equal([]resource.Version{{Kind: resource.KindHash, Value: sha256hex("abc")}}))
 
-			ginkgo.By("staying silent while the hash is unchanged")
+			By("staying silent while the hash is unchanged")
 			got, err := resource.Check(resource.CheckRequest{Source: src, Version: &first[0]}, stderr)
-			gomega.Expect(err).NotTo(gomega.HaveOccurred())
-			gomega.Expect(got).To(gomega.BeEmpty())
+			Expect(err).NotTo(HaveOccurred())
+			Expect(got).To(BeEmpty())
 			b, err := json.Marshal(got)
-			gomega.Expect(err).NotTo(gomega.HaveOccurred())
-			gomega.Expect(string(b)).To(gomega.Equal("[]"), "an unchanged check serializes as [], never null")
+			Expect(err).NotTo(HaveOccurred())
+			Expect(string(b)).To(Equal("[]"), "an unchanged check serializes as [], never null")
 
-			ginkgo.By("firing one hash version when the bytes change")
+			By("firing one hash version when the bytes change")
 			mu.Lock()
 			body = "abd"
 			mu.Unlock()
 			got, err = resource.Check(resource.CheckRequest{Source: src, Version: &first[0]}, stderr)
-			gomega.Expect(err).NotTo(gomega.HaveOccurred())
-			gomega.Expect(got).To(gomega.Equal([]resource.Version{{Kind: resource.KindHash, Value: sha256hex("abd")}}))
+			Expect(err).NotTo(HaveOccurred())
+			Expect(got).To(Equal([]resource.Version{{Kind: resource.KindHash, Value: sha256hex("abd")}}))
 
-			ginkgo.By("staying silent again once the new hash is the baseline")
+			By("staying silent again once the new hash is the baseline")
 			got, err = resource.Check(resource.CheckRequest{Source: src, Version: &got[0]}, stderr)
-			gomega.Expect(err).NotTo(gomega.HaveOccurred())
-			gomega.Expect(got).To(gomega.BeEmpty())
+			Expect(err).NotTo(HaveOccurred())
+			Expect(got).To(BeEmpty())
 
-			ginkgo.By("never sending If-None-Match and never warning")
+			By("never sending If-None-Match and never warning")
 			for _, req := range srv.all() {
-				gomega.Expect(req.Method).To(gomega.Equal(http.MethodGet))
-				gomega.Expect(req.Header.Get("If-None-Match")).To(gomega.BeEmpty())
+				Expect(req.Method).To(Equal(http.MethodGet))
+				Expect(req.Header.Get("If-None-Match")).To(BeEmpty())
 			}
-			gomega.Expect(stderr.String()).To(gomega.BeEmpty())
+			Expect(stderr.String()).To(BeEmpty())
 		})
 
-		ginkgo.It("does not fire when identical bytes are republished under a new ETag", func() {
+		It("does not fire when identical bytes are republished under a new ETag", func() {
 			var calls atomic.Int64
 			srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
 				if calls.Add(1) == 1 {
@@ -106,16 +108,38 @@ var _ = ginkgo.Describe("check", func() {
 
 			src := resource.Source{URL: srv.URL + "/f.bin"}
 			first, err := resource.Check(resource.CheckRequest{Source: src}, io.Discard)
-			gomega.Expect(err).NotTo(gomega.HaveOccurred())
+			Expect(err).NotTo(HaveOccurred())
 
 			got, err := resource.Check(resource.CheckRequest{Source: src, Version: &first[0]}, io.Discard)
-			gomega.Expect(err).NotTo(gomega.HaveOccurred())
-			gomega.Expect(got).To(gomega.BeEmpty(), "strict mode must ignore ETag republishes")
+			Expect(err).NotTo(HaveOccurred())
+			Expect(got).To(BeEmpty(), "strict mode must ignore ETag republishes")
+		})
+
+		It("fails the check when the response body is truncated", func() {
+			srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Length", "100")
+				_, _ = w.Write([]byte("short"))
+			})
+			_, err := resource.Check(resource.CheckRequest{Source: resource.Source{URL: srv.URL + "/f"}}, io.Discard)
+			Expect(err).To(MatchError(ContainSubstring("read body")))
+		})
+
+		It("skips the size warning when the server sends no Content-Length", func() {
+			body := bytes.Repeat([]byte("x"), 10240)
+			srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = w.Write(body)
+			})
+
+			stderr := new(strings.Builder)
+			got, err := resource.Check(resource.CheckRequest{Source: resource.Source{URL: srv.URL + "/f"}}, stderr)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(got).To(Equal([]resource.Version{{Kind: resource.KindHash, Value: sha256hexBytes(body)}}))
+			Expect(stderr.String()).To(BeEmpty(), "a chunked response has no Content-Length to warn about")
 		})
 	})
 
-	ginkgo.Describe("non-strict mode", func() {
-		ginkgo.It("seeds an etag baseline and stays silent without ever downloading the body", func() {
+	Describe("non-strict mode", func() {
+		It("seeds an etag baseline and stays silent without ever downloading the body", func() {
 			const body = "an expensive payload that must never cross the wire"
 			etag := `"v1"`
 			srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
@@ -130,33 +154,33 @@ var _ = ginkgo.Describe("check", func() {
 
 			src := resource.Source{URL: srv.URL + "/f.bin", Strict: boolPtr(false)}
 
-			ginkgo.By("seeding an etag baseline")
+			By("seeding an etag baseline")
 			first, err := resource.Check(resource.CheckRequest{Source: src}, io.Discard)
-			gomega.Expect(err).NotTo(gomega.HaveOccurred())
-			gomega.Expect(first).To(gomega.Equal([]resource.Version{{Kind: resource.KindETag, Value: etag}}))
+			Expect(err).NotTo(HaveOccurred())
+			Expect(first).To(Equal([]resource.Version{{Kind: resource.KindETag, Value: etag}}))
 
-			ginkgo.By("staying silent when the etag is unchanged")
+			By("staying silent when the etag is unchanged")
 			got, err := resource.Check(resource.CheckRequest{Source: src, Version: &first[0]}, io.Discard)
-			gomega.Expect(err).NotTo(gomega.HaveOccurred())
-			gomega.Expect(got).To(gomega.BeEmpty())
+			Expect(err).NotTo(HaveOccurred())
+			Expect(got).To(BeEmpty())
 
-			ginkgo.By("transferring zero body bytes across all checks")
-			gomega.Expect(srv.sentBodyBytes()).To(gomega.BeZero(), "metadata-only checks move no body")
+			By("transferring zero body bytes across all checks")
+			Expect(srv.sentBodyBytes()).To(BeZero(), "metadata-only checks move no body")
 
-			ginkgo.By("sending the stored etag verbatim when a conditional GET is used")
+			By("sending the stored etag verbatim when a conditional GET is used")
 			for _, req := range srv.all() {
 				if req.Method == http.MethodGet {
-					gomega.Expect(req.Header.Get("If-None-Match")).To(gomega.Equal(etag))
+					Expect(req.Header.Get("If-None-Match")).To(Equal(etag))
 				}
 			}
 		})
 
-		ginkgo.It("fires on an ETag change even when the bytes are identical", func() {
+		It("fires on an ETag change even when the bytes are identical", func() {
 			const body = "identical bytes in both versions"
 			var calls atomic.Int64
 			srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
 				etag := `"v1"`
-				if calls.Add(1) >= 3 {
+				if calls.Add(1) >= 4 {
 					etag = `"v2"`
 				}
 				if r.Header.Get("If-None-Match") == etag {
@@ -170,25 +194,25 @@ var _ = ginkgo.Describe("check", func() {
 
 			src := resource.Source{URL: srv.URL + "/f.bin", Strict: boolPtr(false)}
 
-			ginkgo.By("seeding the etag baseline")
+			By("seeding the etag baseline")
 			first, err := resource.Check(resource.CheckRequest{Source: src}, io.Discard)
-			gomega.Expect(err).NotTo(gomega.HaveOccurred())
-			gomega.Expect(first).To(gomega.Equal([]resource.Version{{Kind: resource.KindETag, Value: `"v1"`}}))
+			Expect(err).NotTo(HaveOccurred())
+			Expect(first).To(Equal([]resource.Version{{Kind: resource.KindETag, Value: `"v1"`}}))
 
-			ginkgo.By("staying silent while the etag is unchanged")
+			By("staying silent while the etag is unchanged")
 			got, err := resource.Check(resource.CheckRequest{Source: src, Version: &first[0]}, io.Discard)
-			gomega.Expect(err).NotTo(gomega.HaveOccurred())
-			gomega.Expect(got).To(gomega.BeEmpty())
+			Expect(err).NotTo(HaveOccurred())
+			Expect(got).To(BeEmpty())
 
-			ginkgo.By("firing one etag version on the republish")
+			By("firing one etag version on the republish")
 			got, err = resource.Check(resource.CheckRequest{Source: src, Version: &first[0]}, io.Discard)
-			gomega.Expect(err).NotTo(gomega.HaveOccurred())
-			gomega.Expect(got).To(gomega.Equal([]resource.Version{{Kind: resource.KindETag, Value: `"v2"`}}))
+			Expect(err).NotTo(HaveOccurred())
+			Expect(got).To(Equal([]resource.Version{{Kind: resource.KindETag, Value: `"v2"`}}))
 
-			gomega.Expect(srv.sentBodyBytes()).To(gomega.BeZero(), "metadata-only checks move no body")
+			Expect(srv.sentBodyBytes()).To(BeZero(), "metadata-only checks move no body")
 		})
 
-		ginkgo.It("falls back to the hash when there is no ETag and still exits cleanly", func() {
+		It("falls back to the hash when there is no ETag and still exits cleanly", func() {
 			var mu sync.Mutex
 			body := "one"
 			srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
@@ -200,23 +224,23 @@ var _ = ginkgo.Describe("check", func() {
 
 			src := resource.Source{URL: srv.URL + "/no-etag.bin", Strict: boolPtr(false)}
 
-			ginkgo.By("seeding a hash baseline")
+			By("seeding a hash baseline")
 			first, err := resource.Check(resource.CheckRequest{Source: src}, io.Discard)
-			gomega.Expect(err).NotTo(gomega.HaveOccurred(), "the fallback must never error (exit 0)")
-			gomega.Expect(first).To(gomega.Equal([]resource.Version{{Kind: resource.KindHash, Value: sha256hex("one")}}))
+			Expect(err).NotTo(HaveOccurred(), "the fallback must never error (exit 0)")
+			Expect(first).To(Equal([]resource.Version{{Kind: resource.KindHash, Value: sha256hex("one")}}))
 
-			ginkgo.By("firing when the hash changes")
+			By("firing when the hash changes")
 			mu.Lock()
 			body = "two"
 			mu.Unlock()
 			got, err := resource.Check(resource.CheckRequest{Source: src, Version: &first[0]}, io.Discard)
-			gomega.Expect(err).NotTo(gomega.HaveOccurred(), "the fallback must never error (exit 0)")
-			gomega.Expect(got).To(gomega.Equal([]resource.Version{{Kind: resource.KindHash, Value: sha256hex("two")}}))
+			Expect(err).NotTo(HaveOccurred(), "the fallback must never error (exit 0)")
+			Expect(got).To(Equal([]resource.Version{{Kind: resource.KindHash, Value: sha256hex("two")}}))
 
-			gomega.Expect(srv.sentBodyBytes()).NotTo(gomega.BeZero(), "hashing requires a body download")
+			Expect(srv.sentBodyBytes()).NotTo(BeZero(), "hashing requires a body download")
 		})
 
-		ginkgo.It("treats weak ETags as unusable and falls back to the hash", func() {
+		It("treats weak ETags as unusable and falls back to the hash", func() {
 			var mu sync.Mutex
 			body := "abc"
 			srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
@@ -229,30 +253,249 @@ var _ = ginkgo.Describe("check", func() {
 
 			src := resource.Source{URL: srv.URL + "/f.bin", Strict: boolPtr(false)}
 
-			ginkgo.By("seeding a hash baseline instead of trusting the weak etag")
+			By("seeding a hash baseline instead of trusting the weak etag")
 			first, err := resource.Check(resource.CheckRequest{Source: src}, io.Discard)
-			gomega.Expect(err).NotTo(gomega.HaveOccurred())
-			gomega.Expect(first).To(gomega.Equal([]resource.Version{{Kind: resource.KindHash, Value: sha256hex("abc")}}))
+			Expect(err).NotTo(HaveOccurred())
+			Expect(first).To(Equal([]resource.Version{{Kind: resource.KindHash, Value: sha256hex("abc")}}))
 
-			ginkgo.By("staying silent while the bytes are unchanged")
+			By("staying silent while the bytes are unchanged")
 			got, err := resource.Check(resource.CheckRequest{Source: src, Version: &first[0]}, io.Discard)
-			gomega.Expect(err).NotTo(gomega.HaveOccurred())
-			gomega.Expect(got).To(gomega.BeEmpty())
+			Expect(err).NotTo(HaveOccurred())
+			Expect(got).To(BeEmpty())
 
-			ginkgo.By("firing when the bytes change")
+			By("firing when the bytes change")
 			mu.Lock()
 			body = "abd"
 			mu.Unlock()
 			got, err = resource.Check(resource.CheckRequest{Source: src, Version: &first[0]}, io.Discard)
-			gomega.Expect(err).NotTo(gomega.HaveOccurred())
-			gomega.Expect(got).To(gomega.Equal([]resource.Version{{Kind: resource.KindHash, Value: sha256hex("abd")}}))
+			Expect(err).NotTo(HaveOccurred())
+			Expect(got).To(Equal([]resource.Version{{Kind: resource.KindHash, Value: sha256hex("abd")}}))
 		})
 
-		ginkgo.Describe("kind flips", func() {
-			ginkgo.It("falls back to hash when the ETag disappears", func() {
+		It("retries with a conditional GET when the server does not implement HEAD", func() {
+			const body = "only the baseline sample may transfer it"
+			etag := `"v1"`
+			srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodHead {
+					w.WriteHeader(http.StatusMethodNotAllowed)
+					return
+				}
+				if r.Header.Get("If-None-Match") == etag {
+					w.Header().Set("ETag", etag)
+					w.WriteHeader(http.StatusNotModified)
+					return
+				}
+				w.Header().Set("ETag", etag)
+				serveBody(w, r, []byte(body))
+			})
+
+			src := resource.Source{URL: srv.URL + "/f.bin", Strict: boolPtr(false)}
+
+			By("seeding an etag baseline through the GET fallback")
+			first, err := resource.Check(resource.CheckRequest{Source: src}, io.Discard)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(first).To(Equal([]resource.Version{{Kind: resource.KindETag, Value: etag}}))
+
+			By("staying silent with a conditional GET and no further body transfer")
+			transferred := srv.sentBodyBytes()
+			got, err := resource.Check(resource.CheckRequest{Source: src, Version: &first[0]}, io.Discard)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(got).To(BeEmpty())
+			Expect(srv.sentBodyBytes()).To(Equal(transferred),
+				"the unchanged check must transfer no body")
+
+			By("having actually attempted HEAD")
+			var sawHEAD bool
+			for _, req := range srv.all() {
+				if req.Method == http.MethodHead {
+					sawHEAD = true
+				}
+			}
+			Expect(sawHEAD).To(BeTrue(), "HEAD must be attempted before the GET fallback")
+		})
+
+		It("treats a strong ETag that rotates per request as unusable", func() {
+			var calls atomic.Int64
+			var mu sync.Mutex
+			body := "same-bytes"
+			srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("ETag", fmt.Sprintf(`"rot-%d"`, calls.Add(1)))
+				mu.Lock()
+				b := body
+				mu.Unlock()
+				serveBody(w, r, []byte(b))
+			})
+
+			src := resource.Source{URL: srv.URL + "/f.bin", Strict: boolPtr(false)}
+
+			By("seeding a hash baseline, never trusting the rotating etag")
+			first, err := resource.Check(resource.CheckRequest{Source: src}, io.Discard)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(first).To(Equal([]resource.Version{{Kind: resource.KindHash, Value: sha256hex("same-bytes")}}))
+
+			By("staying silent while the bytes are unchanged")
+			got, err := resource.Check(resource.CheckRequest{Source: src, Version: &first[0]}, io.Discard)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(got).To(BeEmpty(), "a rotating etag must not fire a version on every check")
+
+			By("firing one hash version when the bytes change")
+			mu.Lock()
+			body = "changed-bytes"
+			mu.Unlock()
+			got, err = resource.Check(resource.CheckRequest{Source: src, Version: &first[0]}, io.Discard)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(got).To(Equal([]resource.Version{{Kind: resource.KindHash, Value: sha256hex("changed-bytes")}}))
+		})
+
+		It("errors when the server answers 304 without a stored etag", func() {
+			srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(http.StatusNotModified)
+			})
+			prev := resource.Version{Kind: resource.KindHash, Value: sha256hex("x")}
+			src := resource.Source{URL: srv.URL + "/f.bin", Strict: boolPtr(false)}
+			_, err := resource.Check(resource.CheckRequest{Source: src, Version: &prev}, io.Discard)
+			Expect(err).To(MatchError(ContainSubstring("304")))
+		})
+
+		It("fails on a non-2xx probe", func() {
+			srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
+				http.Error(w, "boom", http.StatusInternalServerError)
+			})
+			src := resource.Source{URL: srv.URL + "/f.bin", Strict: boolPtr(false)}
+			_, err := resource.Check(resource.CheckRequest{Source: src}, io.Discard)
+			Expect(err).To(HaveOccurred())
+		})
+
+		It("fails when the GET fallback cannot reach the server", func() {
+			srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodHead {
+					w.WriteHeader(http.StatusMethodNotAllowed)
+					return
+				}
+				panic(http.ErrAbortHandler)
+			})
+			src := resource.Source{URL: srv.URL + "/f.bin", Strict: boolPtr(false)}
+			_, err := resource.Check(resource.CheckRequest{Source: src}, io.Discard)
+			Expect(err).To(HaveOccurred())
+		})
+
+		It("fails when the stability sample errors", func() {
+			var calls atomic.Int64
+			srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
+				if calls.Add(1) >= 2 {
+					http.Error(w, "boom", http.StatusInternalServerError)
+					return
+				}
+				w.Header().Set("ETag", `"v1"`)
+				serveBody(w, r, []byte("x"))
+			})
+			src := resource.Source{URL: srv.URL + "/f.bin", Strict: boolPtr(false)}
+			_, err := resource.Check(resource.CheckRequest{Source: src}, io.Discard)
+			Expect(err).To(HaveOccurred(), "a failing stability sample must fail the check")
+		})
+
+		It("fails when the hash fallback GET returns an error status", func() {
+			srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodHead {
+					w.Header().Set("Content-Length", "0")
+					return
+				}
+				http.Error(w, "gone", http.StatusNotFound)
+			})
+			src := resource.Source{URL: srv.URL + "/f.bin", Strict: boolPtr(false)}
+			_, err := resource.Check(resource.CheckRequest{Source: src}, io.Discard)
+			Expect(err).To(HaveOccurred())
+		})
+
+		It("hashes the GET-fallback body in place when it offers no usable etag", func() {
+			srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodHead {
+					w.WriteHeader(http.StatusMethodNotAllowed)
+					return
+				}
+				_, _ = w.Write([]byte("fallback-body"))
+			})
+
+			src := resource.Source{URL: srv.URL + "/f.bin", Strict: boolPtr(false)}
+			first, err := resource.Check(resource.CheckRequest{Source: src}, io.Discard)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(first).To(Equal([]resource.Version{{Kind: resource.KindHash, Value: sha256hex("fallback-body")}}))
+			Expect(srv.count()).To(Equal(2), "one HEAD (405) and one GET, hashed in place")
+		})
+
+		It("stays silent when a server ignores If-None-Match and repeats the etag", func() {
+			etag := `"v1"`
+			srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("ETag", etag)
+				serveBody(w, r, []byte("x"))
+			})
+
+			src := resource.Source{URL: srv.URL + "/f.bin", Strict: boolPtr(false)}
+			first, err := resource.Check(resource.CheckRequest{Source: src}, io.Discard)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(first).To(Equal([]resource.Version{{Kind: resource.KindETag, Value: etag}}))
+
+			got, err := resource.Check(resource.CheckRequest{Source: src, Version: &first[0]}, io.Discard)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(got).To(BeEmpty(), "a 200 repeating the stored etag means no change")
+		})
+
+		It("fails when the probe cannot connect", func() {
+			srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
+				panic(http.ErrAbortHandler)
+			})
+			src := resource.Source{URL: srv.URL + "/f.bin", Strict: boolPtr(false)}
+			_, err := resource.Check(resource.CheckRequest{Source: src}, io.Discard)
+			Expect(err).To(HaveOccurred())
+		})
+
+		It("fails when the stability sample cannot connect", func() {
+			var calls atomic.Int64
+			srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
+				if calls.Add(1) == 1 {
+					w.Header().Set("ETag", `"v1"`)
+					serveBody(w, r, []byte("x"))
+					return
+				}
+				panic(http.ErrAbortHandler)
+			})
+			src := resource.Source{URL: srv.URL + "/f.bin", Strict: boolPtr(false)}
+			_, err := resource.Check(resource.CheckRequest{Source: src}, io.Discard)
+			Expect(err).To(HaveOccurred())
+		})
+
+		It("fails when the hash fallback cannot connect", func() {
+			srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodHead {
+					w.Header().Set("Content-Length", "0")
+					return
+				}
+				panic(http.ErrAbortHandler)
+			})
+			src := resource.Source{URL: srv.URL + "/f.bin", Strict: boolPtr(false)}
+			_, err := resource.Check(resource.CheckRequest{Source: src}, io.Discard)
+			Expect(err).To(HaveOccurred())
+		})
+
+		It("fails when the hash fallback body is truncated", func() {
+			srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodHead {
+					w.Header().Set("Content-Length", "0")
+					return
+				}
+				w.Header().Set("Content-Length", "100")
+				_, _ = w.Write([]byte("short"))
+			})
+			src := resource.Source{URL: srv.URL + "/f.bin", Strict: boolPtr(false)}
+			_, err := resource.Check(resource.CheckRequest{Source: src}, io.Discard)
+			Expect(err).To(MatchError(ContainSubstring("read body")))
+		})
+
+		Describe("kind flips", func() {
+			It("falls back to hash when the ETag disappears", func() {
 				var calls atomic.Int64
 				srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
-					if calls.Add(1) == 1 {
+					if calls.Add(1) <= 2 {
 						w.Header().Set("ETag", `"v1"`)
 					}
 					_, _ = w.Write([]byte("same-body"))
@@ -260,16 +503,16 @@ var _ = ginkgo.Describe("check", func() {
 
 				src := resource.Source{URL: srv.URL + "/f.bin", Strict: boolPtr(false)}
 				first, err := resource.Check(resource.CheckRequest{Source: src}, io.Discard)
-				gomega.Expect(err).NotTo(gomega.HaveOccurred())
-				gomega.Expect(first).To(gomega.Equal([]resource.Version{{Kind: resource.KindETag, Value: `"v1"`}}))
+				Expect(err).NotTo(HaveOccurred())
+				Expect(first).To(Equal([]resource.Version{{Kind: resource.KindETag, Value: `"v1"`}}))
 
 				got, err := resource.Check(resource.CheckRequest{Source: src, Version: &first[0]}, io.Discard)
-				gomega.Expect(err).NotTo(gomega.HaveOccurred())
-				gomega.Expect(got).To(gomega.Equal([]resource.Version{{Kind: resource.KindHash, Value: sha256hex("same-body")}}),
+				Expect(err).NotTo(HaveOccurred())
+				Expect(got).To(Equal([]resource.Version{{Kind: resource.KindHash, Value: sha256hex("same-body")}}),
 					"a kind flip is a legitimate version change")
 			})
 
-			ginkgo.It("flips to etag when an ETag appears after a hash baseline", func() {
+			It("flips to etag when an ETag appears after a hash baseline", func() {
 				var calls atomic.Int64
 				srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
 					if calls.Add(1) >= 2 {
@@ -280,16 +523,16 @@ var _ = ginkgo.Describe("check", func() {
 
 				src := resource.Source{URL: srv.URL + "/f.bin", Strict: boolPtr(false)}
 				first, err := resource.Check(resource.CheckRequest{Source: src}, io.Discard)
-				gomega.Expect(err).NotTo(gomega.HaveOccurred())
-				gomega.Expect(first).To(gomega.Equal([]resource.Version{{Kind: resource.KindHash, Value: sha256hex("same-body")}}))
+				Expect(err).NotTo(HaveOccurred())
+				Expect(first).To(Equal([]resource.Version{{Kind: resource.KindHash, Value: sha256hex("same-body")}}))
 
 				got, err := resource.Check(resource.CheckRequest{Source: src, Version: &first[0]}, io.Discard)
-				gomega.Expect(err).NotTo(gomega.HaveOccurred())
-				gomega.Expect(got).To(gomega.Equal([]resource.Version{{Kind: resource.KindETag, Value: `"v1"`}}),
+				Expect(err).NotTo(HaveOccurred())
+				Expect(got).To(Equal([]resource.Version{{Kind: resource.KindETag, Value: `"v1"`}}),
 					"a kind flip is a legitimate version change")
 			})
 
-			ginkgo.It("flips to hash when strict is turned on between runs", func() {
+			It("flips to hash when strict is turned on between runs", func() {
 				srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
 					w.Header().Set("ETag", `"v1"`)
 					_, _ = w.Write([]byte("abc"))
@@ -299,26 +542,26 @@ var _ = ginkgo.Describe("check", func() {
 				strict := resource.Source{URL: srv.URL + "/f.bin"}
 
 				first, err := resource.Check(resource.CheckRequest{Source: nonStrict}, io.Discard)
-				gomega.Expect(err).NotTo(gomega.HaveOccurred())
-				gomega.Expect(first).To(gomega.Equal([]resource.Version{{Kind: resource.KindETag, Value: `"v1"`}}))
+				Expect(err).NotTo(HaveOccurred())
+				Expect(first).To(Equal([]resource.Version{{Kind: resource.KindETag, Value: `"v1"`}}))
 
 				got, err := resource.Check(resource.CheckRequest{Source: strict, Version: &first[0]}, io.Discard)
-				gomega.Expect(err).NotTo(gomega.HaveOccurred())
-				gomega.Expect(got).To(gomega.Equal([]resource.Version{{Kind: resource.KindHash, Value: sha256hex("abc")}}),
+				Expect(err).NotTo(HaveOccurred())
+				Expect(got).To(Equal([]resource.Version{{Kind: resource.KindHash, Value: sha256hex("abc")}}),
 					"flipping strict is a semantics change and legitimately flips the kind")
 			})
 		})
 	})
 
-	ginkgo.DescribeTable("fails the check on non-2xx responses",
+	DescribeTable("fails the check on non-2xx responses",
 		func(code int) {
 			srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, "nope", code)
 			})
 			_, err := resource.Check(resource.CheckRequest{Source: resource.Source{URL: srv.URL + "/f"}}, io.Discard)
-			gomega.Expect(err).To(gomega.HaveOccurred(), "HTTP %d must fail the check", code)
+			Expect(err).To(HaveOccurred(), "HTTP %d must fail the check", code)
 		},
-		ginkgo.Entry("404", http.StatusNotFound),
-		ginkgo.Entry("500", http.StatusInternalServerError),
+		Entry("404", http.StatusNotFound),
+		Entry("500", http.StatusInternalServerError),
 	)
 })

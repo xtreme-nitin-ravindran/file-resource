@@ -13,15 +13,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/onsi/ginkgo/v2"
-	"github.com/onsi/gomega"
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
 
 	"github.com/xtreme-nitin-ravindran/file-resource/resource"
 )
 
-var _ = ginkgo.Describe("HTTP behaviour", func() {
-	ginkgo.Describe("redirects", func() {
-		ginkgo.It("reads validators from the final hop", func() {
+var _ = Describe("HTTP behaviour", func() {
+	Describe("redirects", func() {
+		It("reads validators from the final hop", func() {
 			srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
 				case "/start":
@@ -33,18 +33,18 @@ var _ = ginkgo.Describe("HTTP behaviour", func() {
 				}
 			})
 
-			ginkgo.By("using the final ETag in non-strict mode")
+			By("using the final ETag in non-strict mode")
 			got, err := resource.Check(resource.CheckRequest{Source: resource.Source{URL: srv.URL + "/start", Strict: boolPtr(false)}}, io.Discard)
-			gomega.Expect(err).NotTo(gomega.HaveOccurred())
-			gomega.Expect(got).To(gomega.Equal([]resource.Version{{Kind: resource.KindETag, Value: `"final-hop"`}}))
+			Expect(err).NotTo(HaveOccurred())
+			Expect(got).To(Equal([]resource.Version{{Kind: resource.KindETag, Value: `"final-hop"`}}))
 
-			ginkgo.By("hashing the final body in strict mode")
+			By("hashing the final body in strict mode")
 			got, err = resource.Check(resource.CheckRequest{Source: resource.Source{URL: srv.URL + "/start"}}, io.Discard)
-			gomega.Expect(err).NotTo(gomega.HaveOccurred())
-			gomega.Expect(got).To(gomega.Equal([]resource.Version{{Kind: resource.KindHash, Value: sha256hex("body")}}))
+			Expect(err).NotTo(HaveOccurred())
+			Expect(got).To(Equal([]resource.Version{{Kind: resource.KindHash, Value: sha256hex("body")}}))
 		})
 
-		ginkgo.It("does not trust an ETag that only the redirect hop issued", func() {
+		It("does not trust an ETag that only the redirect hop issued", func() {
 			srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
 				case "/start":
@@ -56,24 +56,24 @@ var _ = ginkgo.Describe("HTTP behaviour", func() {
 			})
 
 			got, err := resource.Check(resource.CheckRequest{Source: resource.Source{URL: srv.URL + "/start", Strict: boolPtr(false)}}, io.Discard)
-			gomega.Expect(err).NotTo(gomega.HaveOccurred())
-			gomega.Expect(got).To(gomega.Equal([]resource.Version{{Kind: resource.KindHash, Value: sha256hex("payload")}}),
+			Expect(err).NotTo(HaveOccurred())
+			Expect(got).To(Equal([]resource.Version{{Kind: resource.KindHash, Value: sha256hex("payload")}}),
 				"a validator the final hop did not issue must not be trusted")
 		})
 
-		ginkgo.It("stops after 10 hops and fails loudly", func() {
+		It("stops after 10 hops and fails loudly", func() {
 			srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
 				http.Redirect(w, r, "/loop", http.StatusFound)
 			})
 
 			_, err := resource.Check(resource.CheckRequest{Source: resource.Source{URL: srv.URL + "/loop"}}, io.Discard)
-			gomega.Expect(err).To(gomega.HaveOccurred())
-			gomega.Expect(srv.count()).To(gomega.Equal(11), "initial request plus 10 followed hops")
+			Expect(err).To(HaveOccurred())
+			Expect(srv.count()).To(Equal(11), "initial request plus 10 followed hops")
 		})
 	})
 
-	ginkgo.Describe("configured headers", func() {
-		ginkgo.It("ride every same-origin hop", func() {
+	Describe("configured headers", func() {
+		It("ride every same-origin hop", func() {
 			srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
 				case "/a":
@@ -93,7 +93,7 @@ var _ = ginkgo.Describe("HTTP behaviour", func() {
 				},
 			}
 			_, err := resource.Check(resource.CheckRequest{Source: src}, io.Discard)
-			gomega.Expect(err).NotTo(gomega.HaveOccurred())
+			Expect(err).NotTo(HaveOccurred())
 
 			var b *recordedRequest
 			for i := range srv.all() {
@@ -102,12 +102,12 @@ var _ = ginkgo.Describe("HTTP behaviour", func() {
 					break
 				}
 			}
-			gomega.Expect(b).NotTo(gomega.BeNil(), "the redirect should reach /b")
-			gomega.Expect(b.Header.Get("Authorization")).To(gomega.Equal("Bearer tok"))
-			gomega.Expect(b.Header.Get("X-Api-Key")).To(gomega.Equal("sekrit"))
+			Expect(b).NotTo(BeNil(), "the redirect should reach /b")
+			Expect(b.Header.Get("Authorization")).To(Equal("Bearer tok"))
+			Expect(b.Header.Get("X-Api-Key")).To(Equal("sekrit"))
 		})
 
-		ginkgo.It("are all dropped across origins", func() {
+		It("are all dropped across origins", func() {
 			var b *recorder
 			a := newRecorderOn("127.0.0.1", func(w http.ResponseWriter, r *http.Request) {
 				http.Redirect(w, r, b.URL+"/t", http.StatusFound)
@@ -126,45 +126,49 @@ var _ = ginkgo.Describe("HTTP behaviour", func() {
 				},
 			}
 			_, err := resource.Check(resource.CheckRequest{Source: src}, io.Discard)
-			gomega.Expect(err).NotTo(gomega.HaveOccurred())
+			Expect(err).NotTo(HaveOccurred())
 
-			ginkgo.By("sending the headers on the first hop")
+			By("sending the headers on every first-origin hop")
 			reqs := a.all()
-			gomega.Expect(reqs).To(gomega.HaveLen(1))
-			gomega.Expect(reqs[0].Header.Get("Authorization")).To(gomega.Equal("Bearer tok"))
+			Expect(reqs).To(HaveLen(2), "baseline sample plus stability sample")
+			for _, r := range reqs {
+				Expect(r.Header.Get("Authorization")).To(Equal("Bearer tok"))
+			}
 
-			ginkgo.By("dropping every configured header on the cross-origin hop")
-			gomega.Expect(b.all()).To(gomega.HaveLen(1))
-			tReq := b.all()[0]
-			gomega.Expect(tReq.Header.Get("Authorization")).To(gomega.BeEmpty())
-			gomega.Expect(tReq.Header.Get("X-Api-Key")).To(gomega.BeEmpty())
+			By("dropping every configured header on every cross-origin hop")
+			tReqs := b.all()
+			Expect(tReqs).To(HaveLen(2))
+			for _, r := range tReqs {
+				Expect(r.Header.Get("Authorization")).To(BeEmpty())
+				Expect(r.Header.Get("X-Api-Key")).To(BeEmpty())
+			}
 		})
 	})
 
-	ginkgo.Describe("TLS", func() {
+	Describe("TLS", func() {
 		var srv *httptest.Server
-		ginkgo.BeforeEach(func() {
+		BeforeEach(func() {
 			srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				_, _ = w.Write([]byte("tls-body"))
 			}))
-			ginkgo.DeferCleanup(srv.Close)
+			DeferCleanup(srv.Close)
 		})
 
-		ginkgo.It("succeeds against a self-signed server when skip_tls_verify is true", func() {
+		It("succeeds against a self-signed server when skip_tls_verify is true", func() {
 			src := resource.Source{URL: srv.URL + "/f", SkipTLSVerify: true}
 			got, err := resource.Check(resource.CheckRequest{Source: src}, io.Discard)
-			gomega.Expect(err).NotTo(gomega.HaveOccurred())
-			gomega.Expect(got).To(gomega.Equal([]resource.Version{{Kind: resource.KindHash, Value: sha256hex("tls-body")}}))
+			Expect(err).NotTo(HaveOccurred())
+			Expect(got).To(Equal([]resource.Version{{Kind: resource.KindHash, Value: sha256hex("tls-body")}}))
 		})
 
-		ginkgo.It("fails against a self-signed server by default", func() {
+		It("fails against a self-signed server by default", func() {
 			src := resource.Source{URL: srv.URL + "/f"}
 			_, err := resource.Check(resource.CheckRequest{Source: src}, io.Discard)
-			gomega.Expect(err).To(gomega.HaveOccurred())
+			Expect(err).To(HaveOccurred())
 		})
 	})
 
-	ginkgo.It("fails when the server exceeds timeout_seconds", func() {
+	It("fails when the server exceeds timeout_seconds", func() {
 		srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
 			select {
 			case <-r.Context().Done():
@@ -176,12 +180,30 @@ var _ = ginkgo.Describe("HTTP behaviour", func() {
 
 		src := resource.Source{URL: srv.URL + "/slow", TimeoutSeconds: 1}
 		_, err := resource.Check(resource.CheckRequest{Source: src}, io.Discard)
-		gomega.Expect(err).To(gomega.HaveOccurred())
-		gomega.Expect(err.Error()).To(gomega.MatchRegexp("(?i)timeout|deadline"))
+		Expect(err).To(HaveOccurred())
+		Expect(err.Error()).To(MatchRegexp("(?i)timeout|deadline"))
 	})
 
-	ginkgo.Describe("cost warnings", func() {
-		ginkgo.It("warns on strict + skip_download but still runs as configured", func() {
+	It("applies timeout_seconds to each hop, not to the whole chain", func() {
+		var target *recorder
+		start := newRecorder(func(w http.ResponseWriter, r *http.Request) {
+			time.Sleep(2 * time.Second)
+			http.Redirect(w, r, target.URL+"/final", http.StatusFound)
+		})
+		target = newRecorder(func(w http.ResponseWriter, r *http.Request) {
+			time.Sleep(2 * time.Second)
+			_, _ = w.Write([]byte("hop-body"))
+		})
+
+		src := resource.Source{URL: start.URL + "/start", TimeoutSeconds: 3}
+		got, err := resource.Check(resource.CheckRequest{Source: src}, io.Discard)
+		Expect(err).NotTo(HaveOccurred(),
+			"each hop must get its own timeout budget instead of the chain sharing one")
+		Expect(got).To(Equal([]resource.Version{{Kind: resource.KindHash, Value: sha256hex("hop-body")}}))
+	})
+
+	Describe("cost warnings", func() {
+		It("warns on strict + skip_download but still runs as configured", func() {
 			srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
 				_, _ = w.Write([]byte("x"))
 			})
@@ -189,16 +211,16 @@ var _ = ginkgo.Describe("HTTP behaviour", func() {
 			stderr := new(strings.Builder)
 			src := resource.Source{URL: srv.URL + "/f", SkipDownload: true} // strict by default
 			got, err := resource.Check(resource.CheckRequest{Source: src}, stderr)
-			gomega.Expect(err).NotTo(gomega.HaveOccurred(), "warnings must never stop the command")
-			gomega.Expect(got).To(gomega.Equal([]resource.Version{{Kind: resource.KindHash, Value: sha256hex("x")}}),
+			Expect(err).NotTo(HaveOccurred(), "warnings must never stop the command")
+			Expect(got).To(Equal([]resource.Version{{Kind: resource.KindHash, Value: sha256hex("x")}}),
 				"the check still runs exactly as configured")
-			gomega.Expect(stderr.String()).To(gomega.ContainSubstring("strict"))
-			gomega.Expect(stderr.String()).To(gomega.ContainSubstring("skip_download"))
+			Expect(stderr.String()).To(ContainSubstring("strict"))
+			Expect(stderr.String()).To(ContainSubstring("skip_download"))
 		})
 
-		ginkgo.It("warns on a large Content-Length in strict mode", func() {
+		It("warns on a large Content-Length in strict mode", func() {
 			if testing.Short() {
-				ginkgo.Skip("transfers 100 MiB")
+				Skip("transfers 100 MiB")
 			}
 			body := bytes.Repeat([]byte("x"), 104857600)
 			srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
@@ -208,14 +230,14 @@ var _ = ginkgo.Describe("HTTP behaviour", func() {
 
 			stderr := new(strings.Builder)
 			got, err := resource.Check(resource.CheckRequest{Source: resource.Source{URL: srv.URL + "/big"}}, stderr)
-			gomega.Expect(err).NotTo(gomega.HaveOccurred())
-			gomega.Expect(got).To(gomega.Equal([]resource.Version{{Kind: resource.KindHash, Value: sha256hexBytes(body)}}))
-			gomega.Expect(strings.ToLower(stderr.String())).To(gomega.ContainSubstring("large"))
+			Expect(err).NotTo(HaveOccurred())
+			Expect(got).To(Equal([]resource.Version{{Kind: resource.KindHash, Value: sha256hexBytes(body)}}))
+			Expect(strings.ToLower(stderr.String())).To(ContainSubstring("large"))
 		})
 
-		ginkgo.It("does not warn on a large Content-Length in non-strict mode", func() {
+		It("does not warn on a large Content-Length in non-strict mode", func() {
 			if testing.Short() {
-				ginkgo.Skip("serves 100 MiB of headers only")
+				Skip("serves 100 MiB of headers only")
 			}
 			body := bytes.Repeat([]byte("x"), 104857600)
 			srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
@@ -226,8 +248,8 @@ var _ = ginkgo.Describe("HTTP behaviour", func() {
 			stderr := new(strings.Builder)
 			src := resource.Source{URL: srv.URL + "/big", Strict: boolPtr(false)}
 			_, err := resource.Check(resource.CheckRequest{Source: src}, stderr)
-			gomega.Expect(err).NotTo(gomega.HaveOccurred())
-			gomega.Expect(stderr.String()).To(gomega.BeEmpty(), "the body cost is not implied in non-strict mode")
+			Expect(err).NotTo(HaveOccurred())
+			Expect(stderr.String()).To(BeEmpty(), "the body cost is not implied in non-strict mode")
 		})
 	})
 })

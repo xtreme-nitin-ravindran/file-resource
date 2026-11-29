@@ -62,7 +62,7 @@ func checkNonStrict(h *httpGetter, src Source, prev *Version) ([]Version, error)
 		ifNoneMatch = prev.Value
 	}
 
-	resp, err := h.do(http.MethodHead, src.URL, ifNoneMatch)
+	resp, usedGET, err := probe(h, src.URL, ifNoneMatch)
 	if err != nil {
 		return nil, err
 	}
@@ -79,16 +79,68 @@ func checkNonStrict(h *httpGetter, src Source, prev *Version) ([]Version, error)
 		return nil, fmt.Errorf("unexpected HTTP status %s", resp.Status)
 	}
 
-	if etag := resp.Header.Get("ETag"); usableETag(etag) {
-		cur := Version{Kind: KindETag, Value: etag}
-		if prev == nil || prev.Kind != KindETag || prev.Value != etag {
-			return []Version{cur}, nil
+	etag := resp.Header.Get("ETag")
+	if !usableETag(etag) {
+		// No usable ETag: the full-body hash keeps correctness. A probe that
+		// already fell back to GET holds the body; hash it in place.
+		if usedGET {
+			return hashVersion(resp, prev)
 		}
+		return checkHashFallback(h, src, prev)
+	}
+
+	// An unchanged ETag needs no second sample.
+	if prev != nil && prev.Kind == KindETag && prev.Value == etag {
 		return []Version{}, nil
 	}
 
-	// No usable ETag: the full-body hash keeps correctness.
-	return checkHashFallback(h, src, prev)
+	// A new version is about to fire. Sample the ETag once more: a server
+	// that rotates its ETag on every request is not a usable validator and
+	// must fall back to the hash instead of firing on every check.
+	stable, err := stableETag(h, src, etag)
+	if err != nil {
+		return nil, err
+	}
+	if !stable {
+		return checkHashFallback(h, src, prev)
+	}
+	return []Version{{Kind: KindETag, Value: etag}}, nil
+}
+
+// probe issues one metadata-only sample: a HEAD, or a conditional GET for
+// servers that do not implement HEAD. The boolean reports whether the sample
+// ended up a GET, whose body is available to hash in place.
+func probe(h *httpGetter, rawURL, ifNoneMatch string) (*http.Response, bool, error) {
+	resp, err := h.do(http.MethodHead, rawURL, ifNoneMatch)
+	if err != nil {
+		return nil, false, err
+	}
+	if resp.StatusCode == http.StatusMethodNotAllowed || resp.StatusCode == http.StatusNotImplemented {
+		resp.Body.Close()
+		resp, err = h.do(http.MethodGet, rawURL, ifNoneMatch)
+		return resp, true, err
+	}
+	return resp, false, nil
+}
+
+// stableETag re-samples the resource with If-None-Match set to the candidate
+// ETag. A 304 (or a repeated ETag) confirms stability; anything else means
+// the server rotates its validator and the candidate must not be trusted.
+func stableETag(h *httpGetter, src Source, etag string) (bool, error) {
+	resp, _, err := probe(h, src.URL, etag)
+	if err != nil {
+		return false, err
+	}
+	defer resp.Body.Close()
+
+	switch resp.StatusCode {
+	case http.StatusNotModified:
+		return true, nil
+	case http.StatusOK:
+		return resp.Header.Get("ETag") == etag, nil
+	default:
+		return false, fmt.Errorf("unexpected HTTP status %s", resp.Status)
+	}
 }
 
 func checkHashFallback(h *httpGetter, src Source, prev *Version) ([]Version, error) {
@@ -100,7 +152,12 @@ func checkHashFallback(h *httpGetter, src Source, prev *Version) ([]Version, err
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("unexpected HTTP status %s", resp.Status)
 	}
+	return hashVersion(resp, prev)
+}
 
+// hashVersion versions the body of an in-hand response: it hashes the bytes
+// and fires only when the content hash differs from the last-seen version.
+func hashVersion(resp *http.Response, prev *Version) ([]Version, error) {
 	hash, err := hashResponseBody(resp)
 	if err != nil {
 		return nil, err

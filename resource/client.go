@@ -1,8 +1,10 @@
 package resource
 
 import (
+	"context"
 	"crypto/tls"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"time"
@@ -15,7 +17,7 @@ const (
 
 // httpGetter issues requests with the source's headers, timeout, TLS and
 // redirect policy. Every command shares it, so the policies (hop limit,
-// cross-origin header drop, TLS skip, per-request timeout) hold everywhere.
+// cross-origin header drop, TLS skip, per-hop timeout) hold everywhere.
 type httpGetter struct {
 	client  *http.Client
 	headers map[string]string
@@ -36,8 +38,7 @@ func newHTTPGetter(src Source) *httpGetter {
 	}
 
 	client := &http.Client{
-		Transport: transport,
-		Timeout:   time.Duration(timeout) * time.Second,
+		Transport: &perHopTransport{base: transport, timeout: time.Duration(timeout) * time.Second},
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			// Follow up to maxRedirects redirects; once that many have been
 			// followed, fail the request loudly.
@@ -57,6 +58,46 @@ func newHTTPGetter(src Source) *httpGetter {
 	}
 
 	return &httpGetter{client: client, headers: src.Headers}
+}
+
+// perHopTransport applies the configured timeout independently to each
+// request/hop: http.Client issues a fresh RoundTrip per redirect hop, so
+// every hop — including the final response's body read — gets its own budget
+// instead of the whole chain sharing one.
+type perHopTransport struct {
+	base    http.RoundTripper
+	timeout time.Duration
+}
+
+func (t perHopTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	ctx, cancel := context.WithTimeout(req.Context(), t.timeout)
+	resp, err := t.base.RoundTrip(req.WithContext(ctx))
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	if resp.Body == nil {
+		cancel()
+		return resp, nil
+	}
+	// Keep the deadline armed until the caller finishes reading the body:
+	// cancelling earlier would abort the body read. Closing the body (after
+	// EOF, or early) releases the timer.
+	resp.Body = &cancelOnClose{ReadCloser: resp.Body, cancel: cancel}
+	return resp, nil
+}
+
+// cancelOnClose releases the per-hop deadline timer when the body is closed.
+// After EOF the request is already complete, so the cancel is a no-op; when
+// the caller closes early it aborts the in-flight body as closing implies.
+type cancelOnClose struct {
+	io.ReadCloser
+	cancel context.CancelFunc
+}
+
+func (c *cancelOnClose) Close() error {
+	c.cancel()
+	return c.ReadCloser.Close()
 }
 
 // do sends a request carrying the configured headers (and an optional

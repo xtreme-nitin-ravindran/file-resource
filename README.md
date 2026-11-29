@@ -1,5 +1,7 @@
 # file-resource
 
+[![Coverage](https://img.shields.io/badge/coverage-100.0%25-brightgreen)](https://github.com/xtreme-nitin-ravindran/file-resource/actions/workflows/tests.yml)
+
 Watches a single URL-addressable file (`http`/`https`) and turns "is this
 file different" into a Concourse version. Two modes answer that question
 differently:
@@ -43,7 +45,8 @@ leaving the fetch to an out-of-band process.
     Authorization: Bearer ...
   ```
 
-* `timeout_seconds`: *Optional. Default `30`.* Per-request timeout.
+* `timeout_seconds`: *Optional. Default `30`.* Per-request timeout, applied
+  independently to each hop of a redirect chain.
 
 ### Warnings
 
@@ -62,7 +65,11 @@ The first check seeds a baseline version and fires nothing. Afterwards:
 
 * strict: emits `{kind: hash, value: <sha256>}` when the hash changes.
 * non-strict: emits `{kind: etag, value: <etag>}` when the `ETag` changes;
-  no body is downloaded. Without a usable `ETag` the hash fallback applies.
+  no body is downloaded (`HEAD` requests, retried as conditional `GET`s when
+  the server does not implement `HEAD`). Without a usable `ETag` the hash
+  fallback applies. A strong `ETag` is trusted only when it is stable across
+  two samples — a server that rotates its `ETag` on every request falls back
+  to the hash.
 
 Flipping `strict` between runs flips the version kind once — intended.
 
@@ -164,3 +171,18 @@ dispatching on how it is invoked.
 
 Please make all pull requests to the `main` branch and ensure tests pass
 locally.
+
+### Branch protection
+
+`main` is protected; all changes land through pull requests. Configure the
+repository settings as follows:
+
+- Require a pull request before merging (no direct pushes to `main`).
+- Require status checks to pass before merging:
+  - `Lint`
+  - `Build Docker image`
+  - `Tests`
+- Block force pushes and branch deletion.
+
+The workflow runs all three checks on every PR and on every push to
+`main`, so the required-check names match the workflow's job names exactly.

@@ -7,14 +7,14 @@ import (
 	"io"
 	"strings"
 
-	"github.com/onsi/ginkgo/v2"
-	"github.com/onsi/gomega"
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
 
 	"github.com/xtreme-nitin-ravindran/file-resource/resource"
 )
 
-var _ = ginkgo.Describe("out (put)", func() {
-	ginkgo.It("echoes the input version without touching the network", func() {
+var _ = Describe("out (put)", func() {
+	It("echoes the input version without touching the network", func() {
 		stderr := new(strings.Builder)
 		req := resource.PutRequest{
 			Source:  resource.Source{URL: "https://example.invalid/nope"},
@@ -22,10 +22,10 @@ var _ = ginkgo.Describe("out (put)", func() {
 			Params:  json.RawMessage(`{"ignored": true}`),
 		}
 		resp, err := resource.Out(req, stderr)
-		gomega.Expect(err).NotTo(gomega.HaveOccurred(), "out must never fail on a read-only resource")
-		gomega.Expect(resp.Version).To(gomega.Equal(resource.Version{Kind: resource.KindETag, Value: `"v9"`}))
+		Expect(err).NotTo(HaveOccurred(), "out must never fail on a read-only resource")
+		Expect(resp.Version).To(Equal(resource.Version{Kind: resource.KindETag, Value: `"v9"`}))
 
-		gomega.Expect(resp.Metadata).To(gomega.Equal([]resource.MetadataField{
+		Expect(resp.Metadata).To(Equal([]resource.MetadataField{
 			{Name: "url", Value: "https://example.invalid/nope"},
 			{Name: "kind", Value: "etag"},
 			{Name: "value", Value: `"v9"`},
@@ -37,14 +37,14 @@ var _ = ginkgo.Describe("out (put)", func() {
 			{Name: "skip_download", Value: "false"},
 			{Name: "reason", Value: "no-op"},
 		}))
-		gomega.Expect(stderr.String()).To(gomega.BeEmpty())
+		Expect(stderr.String()).To(BeEmpty())
 	})
 
-	ginkgo.It("is harmless with no input version", func() {
+	It("is harmless with no input version", func() {
 		req := resource.PutRequest{Source: resource.Source{URL: "https://example.invalid/x"}}
 		resp, err := resource.Out(req, io.Discard)
-		gomega.Expect(err).NotTo(gomega.HaveOccurred(), "a bare put must not error")
-		gomega.Expect(resp.Version).To(gomega.Equal(resource.Version{Kind: "", Value: ""}))
+		Expect(err).NotTo(HaveOccurred(), "a bare put must not error")
+		Expect(resp.Version).To(Equal(resource.Version{Kind: "", Value: ""}))
 
 		var reasons []string
 		for _, f := range resp.Metadata {
@@ -52,18 +52,18 @@ var _ = ginkgo.Describe("out (put)", func() {
 				reasons = append(reasons, f.Value)
 			}
 		}
-		gomega.Expect(reasons).To(gomega.Equal([]string{"no version supplied"}))
+		Expect(reasons).To(Equal([]string{"no version supplied"}))
 	})
 
-	ginkgo.It("warns on the strict + skip_download combination", func() {
+	It("warns on the strict + skip_download combination", func() {
 		stderr := new(strings.Builder)
 		req := resource.PutRequest{
 			Source:  resource.Source{URL: "https://example.invalid/x", SkipDownload: true},
 			Version: &resource.Version{Kind: resource.KindHash, Value: "abc"},
 		}
 		_, err := resource.Out(req, stderr)
-		gomega.Expect(err).NotTo(gomega.HaveOccurred())
-		gomega.Expect(stderr.String()).To(gomega.ContainSubstring("strict"))
-		gomega.Expect(stderr.String()).To(gomega.ContainSubstring("skip_download"))
+		Expect(err).NotTo(HaveOccurred())
+		Expect(stderr.String()).To(ContainSubstring("strict"))
+		Expect(stderr.String()).To(ContainSubstring("skip_download"))
 	})
 })
