@@ -43,7 +43,8 @@ leaving the fetch to an out-of-band process.
     Authorization: Bearer ...
   ```
 
-* `timeout_seconds`: *Optional. Default `30`.* Per-request timeout.
+* `timeout_seconds`: *Optional. Default `30`.* Per-request timeout, applied
+  independently to each hop of a redirect chain.
 
 ### Warnings
 
@@ -62,7 +63,11 @@ The first check seeds a baseline version and fires nothing. Afterwards:
 
 * strict: emits `{kind: hash, value: <sha256>}` when the hash changes.
 * non-strict: emits `{kind: etag, value: <etag>}` when the `ETag` changes;
-  no body is downloaded. Without a usable `ETag` the hash fallback applies.
+  no body is downloaded (`HEAD` requests, retried as conditional `GET`s when
+  the server does not implement `HEAD`). Without a usable `ETag` the hash
+  fallback applies. A strong `ETag` is trusted only when it is stable across
+  two samples — a server that rotates its `ETag` on every request falls back
+  to the hash.
 
 Flipping `strict` between runs flips the version kind once — intended.
 
