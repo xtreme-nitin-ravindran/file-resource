@@ -1,0 +1,124 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: gofmt (no unformatted files)
+        run: test -z "$(gofmt -l .)"
+
+      - name: go vet
+        run: go vet ./...
+
+  docker:
+    name: Build Docker image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the resource image
+        run: docker build -t xnitinx/file-resource .
+
+  tests:
+    name: Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Run tests with coverage
+        # Coverage is measured over ./resource/... only. main.go holds the
+        # process entrypoint (package main), which no spec invokes, so it is
+        # excluded — the same entrypoint exclusion signalto applies to cmd/.
+        # -race is on because the specs exercise concurrent httptest servers
+        # and goroutine-backed handlers.
+        run: go test -race -coverpkg=./resource/... -coverprofile=coverage.out ./...
+
+      - name: Enforce coverage floor
+        # signalto gates at exactly 100.0%; that is unreachable here because
+        # a few error branches can never trigger through the public API
+        # (e.g. json.Marshal of the decision record cannot fail). The floor
+        # sits just under the measured coverage so untested additions fail
+        # the build while tested additions keep it green.
+        run: |
+          coverage=$(go tool cover -func=coverage.out | awk '/^total:/ {print $3}')
+          echo "Total coverage: ${coverage}"
+          awk -v c="${coverage%\%}" 'BEGIN { if (c < 90) exit 1 }' || {
+            echo "Coverage is below 90% (${coverage})" >&2
+            exit 1
+          }
+
+      - name: Generate coverage badge
+        run: ./scripts/coverage-badge.sh coverage.out coverage.svg
+
+      - name: Upload coverage badge
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-badge
+          if-no-files-found: error
+          path: coverage.svg
+
+  coverage:
+    name: Publish coverage badge
+    if: github.ref == 'refs/heads/main'
+    needs: [tests]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    concurrency:
+      group: coverage-badge
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          name: coverage-badge
+          path: ${{ runner.temp }}/coverage-result
+      - name: Publish generated badge on the coverage branch
+        env:
+          REPORT_DIR: ${{ runner.temp }}/coverage-result
+        run: |
+          set -eu
+          # An older run must not overwrite coverage for a newer main commit.
+          if ! git diff --quiet "$GITHUB_SHA" origin/main; then
+            echo "main advanced; leaving the badge for the newer run."
+            exit 0
+          fi
+          if git show-ref --verify --quiet refs/remotes/origin/coverage; then
+            git switch --track origin/coverage
+          else
+            git switch --orphan coverage
+          fi
+          cp "$REPORT_DIR"/coverage.svg .
+          git add coverage.svg
+          if git diff --cached --quiet; then exit 0; fi
+          git -c user.name='github-actions[bot]' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -m "Update coverage badge for $GITHUB_SHA"
+          git push origin coverage
