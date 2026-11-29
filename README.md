@@ -1,0 +1,168 @@
+# file-resource
+
+Watches a single URL-addressable file (`http`/`https`) and turns "is this
+file different" into a Concourse version. Two modes answer that question
+differently:
+
+* **strict** (default) versions on the full-body content hash — a new
+  version fires only when the bytes change.
+* **non-strict** versions on the server's `ETag` — cheap change detection
+  with no body download, firing on republish even when the bytes are
+  identical.
+
+With `skip_download: true` the resource becomes trigger-only: Concourse
+versions and triggers without ever pulling the payload into the worker,
+leaving the fetch to an out-of-band process.
+
+It is a drop-in replacement for `jgriff/http-resource` for single-file use
+cases.
+
+## Source Configuration
+
+* `url`: *Required.* The http(s) URL of the file to watch.
+
+* `strict`: *Optional. Default `true`.* Version on the content hash (SHA-256
+  of the full body). When `true`, `check` sends an unconditional `GET` and
+  hashes the body on every check — no `If-None-Match`, no `304` shortcuts.
+  When `false`, `check` versions on the `ETag` and downloads no body; if the
+  server provides no usable `ETag` (missing, weak `W/`), the resource falls
+  back to the content hash.
+
+* `skip_download`: *Optional. Default `false`.* When `true`, `get` never
+  places the payload; it writes `metadata.json` only, carrying the decision
+  record so an out-of-band process can fetch the file itself. This is the
+  super-large-file case: `strict: false` + `skip_download: true`.
+
+* `skip_tls_verify`: *Optional. Default `false`.* Skip TLS verification.
+  Applies to every hop of a redirect chain.
+
+* `headers`: *Optional.* A map of extra request headers (e.g. static
+  authentication), sent on every hop. Auth-bearing headers are dropped
+  across cross-origin redirects.
+
+  ```yaml
+  headers:
+    Authorization: Bearer ...
+  ```
+
+* `timeout_seconds`: *Optional. Default `30`.* Per-request timeout.
+
+### Warnings
+
+The resource warns (to stderr, non-fatal) but never refuses to run:
+
+* `strict: true` with `skip_download: true` — `check` pays the full-body
+  cost while `get` places nothing.
+* A strict `check` whose `Content-Length` is 100 MiB or more — every check
+  re-downloads that much.
+
+## Behavior
+
+### `check`: Is the file different?
+
+The first check seeds a baseline version and fires nothing. Afterwards:
+
+* strict: emits `{kind: hash, value: <sha256>}` when the hash changes.
+* non-strict: emits `{kind: etag, value: <etag>}` when the `ETag` changes;
+  no body is downloaded. Without a usable `ETag` the hash fallback applies.
+
+Flipping `strict` between runs flips the version kind once — intended.
+
+### `in`: Fetch the file (or don't)
+
+Downloads the file and places it in the destination directory alongside
+`metadata.json`, which records what was decided and why (`url`, `kind`,
+`value`, `etag`, `last_modified`, `content_length`, `hash`, `strict`,
+`skip_download`, `reason`). With `skip_download: true`, only `metadata.json`
+is written.
+
+#### Parameters
+
+* `destination`: *Optional. Default `.`.* Directory under the resource's
+  destination in which to place the payload and `metadata.json`.
+
+* `filename`: *Optional.* Name of the payload file. Defaults to the last
+  path segment of `url`, or `download` if the URL has no basename.
+
+### `out`: No-op
+
+Read-only resource. `put` echoes the input version unchanged and writes
+nothing upstream. A bare `put` (no version) emits `{kind: "", value: ""}`
+with reason `no version supplied`.
+
+## Examples
+
+### Watch a file, strict
+
+```yaml
+resources:
+- name: feed
+  type: file-resource
+  source:
+    url: https://example.com/feed.bin
+
+jobs:
+- name: ingest-feed
+  plan:
+  - get: feed
+    trigger: true
+  - task: process
+    config: # ...
+```
+
+### Cheap republish trigger (non-strict)
+
+```yaml
+resources:
+- name: republished
+  type: file-resource
+  source:
+    url: https://example.com/feed.bin
+    strict: false
+```
+
+### Trigger-only for a huge file
+
+```yaml
+resources:
+- name: huge-feed
+  type: file-resource
+  source:
+    url: https://example.com/huge.bin
+    strict: false
+    skip_download: true
+
+jobs:
+- name: notify-out-of-band-fetch
+  plan:
+  - get: huge-feed
+    trigger: true
+```
+
+## Development
+
+### Prerequisites
+
+* Go 1.25 or later.
+* Docker, to build the resource image.
+
+### Running the tests
+
+```sh
+go test ./...                                          # full Ginkgo suite
+go test ./resource -ginkgo.focus 'check' -ginkgo.v     # one area, verbose
+```
+
+### Building the image
+
+```sh
+docker build -t xnitinx/file-resource .
+```
+
+The image publishes `/opt/resource/{check,in,out}` — one binary, symlinked,
+dispatching on how it is invoked.
+
+### Contributing
+
+Please make all pull requests to the `main` branch and ensure tests pass
+locally.
