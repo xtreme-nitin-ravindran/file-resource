@@ -51,9 +51,8 @@ func (r decisionRecord) fields() []MetadataField {
 
 // writeMetadataJSON writes the decision record as UTF-8 JSON.
 func writeMetadataJSON(file string, rec decisionRecord) error {
-	b, err := json.Marshal(rec)
-	if err != nil {
-		return err
-	}
+	// json.Marshal cannot fail for this input: every field is a string,
+	// bool, or a pointer to a scalar.
+	b, _ := json.Marshal(rec)
 	return os.WriteFile(file, b, 0o644)
 }

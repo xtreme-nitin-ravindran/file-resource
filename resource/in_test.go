@@ -207,6 +207,71 @@ var _ = Describe("in (get)", func() {
 		}
 	})
 
+	It("errors when the download cannot connect", func() {
+		srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
+			panic(http.ErrAbortHandler)
+		})
+		dir := GinkgoT().TempDir()
+		req := resource.GetRequest{
+			Source:  resource.Source{URL: srv.URL + "/f.bin"},
+			Version: resource.Version{Kind: resource.KindHash, Value: "x"},
+		}
+		_, err := resource.In(req, dir, io.Discard)
+		Expect(err).To(HaveOccurred())
+	})
+
+	It("errors when the destination directory cannot host a temp file", func() {
+		srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte("x"))
+		})
+		if os.Geteuid() == 0 {
+			Skip("permission bits are not enforced for root")
+		}
+		dir := filepath.Join(GinkgoT().TempDir(), "locked")
+		Expect(os.MkdirAll(dir, 0o755)).To(Succeed())
+		Expect(os.Chmod(dir, 0o555)).To(Succeed())
+
+		req := resource.GetRequest{
+			Source:  resource.Source{URL: srv.URL + "/f.bin"},
+			Version: resource.Version{Kind: resource.KindHash, Value: "x"},
+		}
+		_, err := resource.In(req, dir, io.Discard)
+		Expect(err).To(HaveOccurred())
+	})
+
+	It("errors when metadata.json cannot be written", func() {
+		srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte("x"))
+		})
+		dir := GinkgoT().TempDir()
+		Expect(os.Mkdir(filepath.Join(dir, "metadata.json"), 0o755)).To(Succeed())
+
+		req := resource.GetRequest{
+			Source:  resource.Source{URL: srv.URL + "/f.bin"},
+			Version: resource.Version{Kind: resource.KindHash, Value: "x"},
+		}
+		_, err := resource.In(req, dir, io.Discard)
+		Expect(err).To(HaveOccurred())
+		_, statErr := os.Stat(filepath.Join(dir, "f.bin"))
+		Expect(statErr).NotTo(HaveOccurred(), "the payload was placed before the metadata write failed")
+	})
+
+	It("errors in skip_download mode when metadata.json cannot be written", func() {
+		srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte("never"))
+		})
+		dir := GinkgoT().TempDir()
+		Expect(os.Mkdir(filepath.Join(dir, "metadata.json"), 0o755)).To(Succeed())
+
+		req := resource.GetRequest{
+			Source:  resource.Source{URL: srv.URL + "/f.bin", SkipDownload: true},
+			Version: resource.Version{Kind: resource.KindETag, Value: `"v1"`},
+		}
+		_, err := resource.In(req, dir, io.Discard)
+		Expect(err).To(HaveOccurred())
+		Expect(srv.count()).To(BeZero(), "skip_download must not contact the server even when metadata fails")
+	})
+
 	It("removes the temp file when the download is truncated", func() {
 		srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Length", "100")

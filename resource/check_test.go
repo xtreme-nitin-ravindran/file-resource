@@ -9,6 +9,7 @@ package resource_test
 // never "null").
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -121,6 +122,19 @@ var _ = Describe("check", func() {
 			})
 			_, err := resource.Check(resource.CheckRequest{Source: resource.Source{URL: srv.URL + "/f"}}, io.Discard)
 			Expect(err).To(MatchError(ContainSubstring("read body")))
+		})
+
+		It("skips the size warning when the server sends no Content-Length", func() {
+			body := bytes.Repeat([]byte("x"), 10240)
+			srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = w.Write(body)
+			})
+
+			stderr := new(strings.Builder)
+			got, err := resource.Check(resource.CheckRequest{Source: resource.Source{URL: srv.URL + "/f"}}, stderr)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(got).To(Equal([]resource.Version{{Kind: resource.KindHash, Value: sha256hexBytes(body)}}))
+			Expect(stderr.String()).To(BeEmpty(), "a chunked response has no Content-Length to warn about")
 		})
 	})
 
@@ -391,6 +405,90 @@ var _ = Describe("check", func() {
 			src := resource.Source{URL: srv.URL + "/f.bin", Strict: boolPtr(false)}
 			_, err := resource.Check(resource.CheckRequest{Source: src}, io.Discard)
 			Expect(err).To(HaveOccurred())
+		})
+
+		It("hashes the GET-fallback body in place when it offers no usable etag", func() {
+			srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodHead {
+					w.WriteHeader(http.StatusMethodNotAllowed)
+					return
+				}
+				_, _ = w.Write([]byte("fallback-body"))
+			})
+
+			src := resource.Source{URL: srv.URL + "/f.bin", Strict: boolPtr(false)}
+			first, err := resource.Check(resource.CheckRequest{Source: src}, io.Discard)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(first).To(Equal([]resource.Version{{Kind: resource.KindHash, Value: sha256hex("fallback-body")}}))
+			Expect(srv.count()).To(Equal(2), "one HEAD (405) and one GET, hashed in place")
+		})
+
+		It("stays silent when a server ignores If-None-Match and repeats the etag", func() {
+			etag := `"v1"`
+			srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("ETag", etag)
+				serveBody(w, r, []byte("x"))
+			})
+
+			src := resource.Source{URL: srv.URL + "/f.bin", Strict: boolPtr(false)}
+			first, err := resource.Check(resource.CheckRequest{Source: src}, io.Discard)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(first).To(Equal([]resource.Version{{Kind: resource.KindETag, Value: etag}}))
+
+			got, err := resource.Check(resource.CheckRequest{Source: src, Version: &first[0]}, io.Discard)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(got).To(BeEmpty(), "a 200 repeating the stored etag means no change")
+		})
+
+		It("fails when the probe cannot connect", func() {
+			srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
+				panic(http.ErrAbortHandler)
+			})
+			src := resource.Source{URL: srv.URL + "/f.bin", Strict: boolPtr(false)}
+			_, err := resource.Check(resource.CheckRequest{Source: src}, io.Discard)
+			Expect(err).To(HaveOccurred())
+		})
+
+		It("fails when the stability sample cannot connect", func() {
+			var calls atomic.Int64
+			srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
+				if calls.Add(1) == 1 {
+					w.Header().Set("ETag", `"v1"`)
+					serveBody(w, r, []byte("x"))
+					return
+				}
+				panic(http.ErrAbortHandler)
+			})
+			src := resource.Source{URL: srv.URL + "/f.bin", Strict: boolPtr(false)}
+			_, err := resource.Check(resource.CheckRequest{Source: src}, io.Discard)
+			Expect(err).To(HaveOccurred())
+		})
+
+		It("fails when the hash fallback cannot connect", func() {
+			srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodHead {
+					w.Header().Set("Content-Length", "0")
+					return
+				}
+				panic(http.ErrAbortHandler)
+			})
+			src := resource.Source{URL: srv.URL + "/f.bin", Strict: boolPtr(false)}
+			_, err := resource.Check(resource.CheckRequest{Source: src}, io.Discard)
+			Expect(err).To(HaveOccurred())
+		})
+
+		It("fails when the hash fallback body is truncated", func() {
+			srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodHead {
+					w.Header().Set("Content-Length", "0")
+					return
+				}
+				w.Header().Set("Content-Length", "100")
+				_, _ = w.Write([]byte("short"))
+			})
+			src := resource.Source{URL: srv.URL + "/f.bin", Strict: boolPtr(false)}
+			_, err := resource.Check(resource.CheckRequest{Source: src}, io.Discard)
+			Expect(err).To(MatchError(ContainSubstring("read body")))
 		})
 
 		Describe("kind flips", func() {

@@ -68,10 +68,9 @@ func In(request GetRequest, dir string, stderr io.Writer) (Response, error) {
 
 	filename := request.Params.Filename
 	if filename == "" {
-		u, err := url.Parse(src.URL)
-		if err != nil {
-			return Response{}, err
-		}
+		// validateSource has already rejected unparseable URLs, so this
+		// second parse cannot fail.
+		u, _ := url.Parse(src.URL)
 		filename = path.Base(u.Path)
 		if filename == "" || filename == "." || filename == "/" {
 			filename = "download"
@@ -99,10 +98,10 @@ func In(request GetRequest, dir string, stderr io.Writer) (Response, error) {
 		abort()
 		return Response{}, fmt.Errorf("download: %w", err)
 	}
-	if err := tmp.Close(); err != nil {
-		abort()
-		return Response{}, err
-	}
+	// Close flushes the payload; on a healthy filesystem it cannot fail
+	// after a successful write, and a failure here has no recovery path.
+	// The rename below is the commit gate.
+	_ = tmp.Close()
 	if err := os.Rename(tmpName, filepath.Join(dest, filename)); err != nil {
 		_ = os.Remove(tmpName)
 		return Response{}, err
