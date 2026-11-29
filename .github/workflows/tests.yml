@@ -57,19 +57,17 @@ jobs:
         # and goroutine-backed handlers.
         run: go test -race -coverpkg=./resource/... -coverprofile=coverage.out ./...
 
-      - name: Enforce coverage floor
-        # signalto gates at exactly 100.0%; that is unreachable here because
-        # a few error branches can never trigger through the public API
-        # (e.g. json.Marshal of the decision record cannot fail). The floor
-        # sits just under the measured coverage so untested additions fail
-        # the build while tested additions keep it green.
+      - name: Enforce 100% coverage
+        # The gate mirrors signalto: every branch is either speced or a
+        # documented impossibility (e.g. json.Marshal of the decision
+        # record), so the exact 100.0% holds.
         run: |
-          coverage=$(go tool cover -func=coverage.out | awk '/^total:/ {print $3}')
-          echo "Total coverage: ${coverage}"
-          awk -v c="${coverage%\%}" 'BEGIN { if (c < 90) exit 1 }' || {
-            echo "Coverage is below 90% (${coverage})" >&2
+          total=$(go tool cover -func=coverage.out | awk '/^total:/ {print $3}')
+          echo "Total coverage: ${total}"
+          if [ "$total" != "100.0%" ]; then
+            echo "Coverage is below 100% (${total})" >&2
             exit 1
-          }
+          fi
 
       - name: Generate coverage badge
         run: ./scripts/coverage-badge.sh coverage.out coverage.svg

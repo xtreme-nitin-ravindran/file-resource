@@ -1,6 +1,6 @@
 # file-resource
 
-[![Coverage](https://img.shields.io/badge/coverage-91.9%25-green)](https://github.com/xtreme-nitin-ravindran/file-resource/actions/workflows/tests.yml)
+[![Coverage](https://img.shields.io/badge/coverage-100.0%25-brightgreen)](https://github.com/xtreme-nitin-ravindran/file-resource/actions/workflows/tests.yml)
 
 Watches a single URL-addressable file (`http`/`https`) and turns "is this
 file different" into a Concourse version. Two modes answer that question
