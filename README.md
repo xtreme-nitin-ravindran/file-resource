@@ -171,3 +171,18 @@ dispatching on how it is invoked.
 
 Please make all pull requests to the `main` branch and ensure tests pass
 locally.
+
+### Branch protection
+
+`main` is protected; all changes land through pull requests. Configure the
+repository settings as follows:
+
+- Require a pull request before merging (no direct pushes to `main`).
+- Require status checks to pass before merging:
+  - `Lint`
+  - `Build Docker image`
+  - `Tests`
+- Block force pushes and branch deletion.
+
+The workflow runs all three checks on every PR and on every push to
+`main`, so the required-check names match the workflow's job names exactly.
