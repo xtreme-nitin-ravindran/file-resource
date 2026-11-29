@@ -32,6 +32,11 @@ var _ = Describe("source validation", func() {
 		Expect(err).To(MatchError(ContainSubstring("url")))
 	})
 
+	It("rejects an unparseable url", func() {
+		_, err := resource.Check(resource.CheckRequest{Source: resource.Source{URL: "http://example.com/%zz"}}, io.Discard)
+		Expect(err).To(MatchError(ContainSubstring("invalid url")))
+	})
+
 	DescribeTable("rejects non-http(s) schemes",
 		func(u string) {
 			_, err := resource.Check(resource.CheckRequest{Source: resource.Source{URL: u}}, io.Discard)

@@ -113,6 +113,15 @@ var _ = Describe("check", func() {
 			Expect(err).NotTo(HaveOccurred())
 			Expect(got).To(BeEmpty(), "strict mode must ignore ETag republishes")
 		})
+
+		It("fails the check when the response body is truncated", func() {
+			srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Length", "100")
+				_, _ = w.Write([]byte("short"))
+			})
+			_, err := resource.Check(resource.CheckRequest{Source: resource.Source{URL: srv.URL + "/f"}}, io.Discard)
+			Expect(err).To(MatchError(ContainSubstring("read body")))
+		})
 	})
 
 	Describe("non-strict mode", func() {
@@ -322,6 +331,66 @@ var _ = Describe("check", func() {
 			got, err = resource.Check(resource.CheckRequest{Source: src, Version: &first[0]}, io.Discard)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(got).To(Equal([]resource.Version{{Kind: resource.KindHash, Value: sha256hex("changed-bytes")}}))
+		})
+
+		It("errors when the server answers 304 without a stored etag", func() {
+			srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(http.StatusNotModified)
+			})
+			prev := resource.Version{Kind: resource.KindHash, Value: sha256hex("x")}
+			src := resource.Source{URL: srv.URL + "/f.bin", Strict: boolPtr(false)}
+			_, err := resource.Check(resource.CheckRequest{Source: src, Version: &prev}, io.Discard)
+			Expect(err).To(MatchError(ContainSubstring("304")))
+		})
+
+		It("fails on a non-2xx probe", func() {
+			srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
+				http.Error(w, "boom", http.StatusInternalServerError)
+			})
+			src := resource.Source{URL: srv.URL + "/f.bin", Strict: boolPtr(false)}
+			_, err := resource.Check(resource.CheckRequest{Source: src}, io.Discard)
+			Expect(err).To(HaveOccurred())
+		})
+
+		It("fails when the GET fallback cannot reach the server", func() {
+			srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodHead {
+					w.WriteHeader(http.StatusMethodNotAllowed)
+					return
+				}
+				panic(http.ErrAbortHandler)
+			})
+			src := resource.Source{URL: srv.URL + "/f.bin", Strict: boolPtr(false)}
+			_, err := resource.Check(resource.CheckRequest{Source: src}, io.Discard)
+			Expect(err).To(HaveOccurred())
+		})
+
+		It("fails when the stability sample errors", func() {
+			var calls atomic.Int64
+			srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
+				if calls.Add(1) >= 2 {
+					http.Error(w, "boom", http.StatusInternalServerError)
+					return
+				}
+				w.Header().Set("ETag", `"v1"`)
+				serveBody(w, r, []byte("x"))
+			})
+			src := resource.Source{URL: srv.URL + "/f.bin", Strict: boolPtr(false)}
+			_, err := resource.Check(resource.CheckRequest{Source: src}, io.Discard)
+			Expect(err).To(HaveOccurred(), "a failing stability sample must fail the check")
+		})
+
+		It("fails when the hash fallback GET returns an error status", func() {
+			srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodHead {
+					w.Header().Set("Content-Length", "0")
+					return
+				}
+				http.Error(w, "gone", http.StatusNotFound)
+			})
+			src := resource.Source{URL: srv.URL + "/f.bin", Strict: boolPtr(false)}
+			_, err := resource.Check(resource.CheckRequest{Source: src}, io.Discard)
+			Expect(err).To(HaveOccurred())
 		})
 
 		Describe("kind flips", func() {

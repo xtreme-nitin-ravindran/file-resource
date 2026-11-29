@@ -190,6 +190,54 @@ var _ = Describe("in (get)", func() {
 		Expect(listDir(dir)).To(BeEmpty())
 	})
 
+	It("errors when the destination directory cannot be created", func() {
+		srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte("x"))
+		})
+		file := filepath.Join(GinkgoT().TempDir(), "occupied")
+		Expect(os.WriteFile(file, []byte("not a dir"), 0o644)).To(Succeed())
+
+		for _, skip := range []bool{false, true} {
+			req := resource.GetRequest{
+				Source:  resource.Source{URL: srv.URL + "/f", SkipDownload: skip},
+				Version: resource.Version{Kind: resource.KindHash, Value: "abc"},
+			}
+			_, err := resource.In(req, file, io.Discard)
+			Expect(err).To(HaveOccurred(), "skip_download=%t", skip)
+		}
+	})
+
+	It("removes the temp file when the download is truncated", func() {
+		srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Length", "100")
+			_, _ = w.Write([]byte("short"))
+		})
+		dir := GinkgoT().TempDir()
+		req := resource.GetRequest{
+			Source:  resource.Source{URL: srv.URL + "/f.bin"},
+			Version: resource.Version{Kind: resource.KindHash, Value: "x"},
+		}
+		_, err := resource.In(req, dir, io.Discard)
+		Expect(err).To(HaveOccurred())
+		Expect(listDir(dir)).To(BeEmpty(), "a failed download must leave the destination untouched")
+	})
+
+	It("fails when the payload path is an existing directory", func() {
+		srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte("x"))
+		})
+		dir := GinkgoT().TempDir()
+		Expect(os.Mkdir(filepath.Join(dir, "feed.bin"), 0o755)).To(Succeed())
+
+		req := resource.GetRequest{
+			Source:  resource.Source{URL: srv.URL + "/feed.bin"},
+			Version: resource.Version{Kind: resource.KindHash, Value: "x"},
+		}
+		_, err := resource.In(req, dir, io.Discard)
+		Expect(err).To(HaveOccurred())
+		Expect(listDir(dir)).To(Equal([]string{"feed.bin"}), "no temp file may remain")
+	})
+
 	It("sends configured headers", func() {
 		srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
 			if r.Header.Get("Authorization") != "Bearer sekrit" {
