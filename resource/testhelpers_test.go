@@ -20,8 +20,8 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/onsi/ginkgo/v2"
-	"github.com/onsi/gomega"
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
 )
 
 // recordedRequest is one request the server saw, as the spec observes it.
@@ -65,7 +65,7 @@ func newRecorder(handler http.HandlerFunc) *recorder {
 func newRecorderOn(host string, handler http.HandlerFunc) *recorder {
 	l, err := net.Listen("tcp", host+":0")
 	if err != nil {
-		ginkgo.Fail("listen on " + host + ": " + err.Error())
+		Fail("listen on " + host + ": " + err.Error())
 	}
 
 	r := &recorder{}
@@ -81,7 +81,7 @@ func newRecorderOn(host string, handler http.HandlerFunc) *recorder {
 	}))
 	r.Server.Listener = l
 	r.Server.Start()
-	ginkgo.DeferCleanup(r.Server.Close)
+	DeferCleanup(r.Server.Close)
 	return r
 }
 
@@ -124,16 +124,16 @@ func serveBody(w http.ResponseWriter, r *http.Request, body []byte) {
 // the exact record shape (field names, types, and nullability).
 func readMetadata(path string) map[string]any {
 	b, err := os.ReadFile(path)
-	gomega.Expect(err).NotTo(gomega.HaveOccurred(), "metadata.json should exist at %s", path)
+	Expect(err).NotTo(HaveOccurred(), "metadata.json should exist at %s", path)
 	var m map[string]any
-	gomega.Expect(json.Unmarshal(b, &m)).To(gomega.Succeed(), "metadata.json at %s should be valid JSON", path)
+	Expect(json.Unmarshal(b, &m)).To(Succeed(), "metadata.json at %s should be valid JSON", path)
 	return m
 }
 
 // listDir returns the sorted names of a directory's entries.
 func listDir(dir string) []string {
 	ents, err := os.ReadDir(dir)
-	gomega.Expect(err).NotTo(gomega.HaveOccurred(), "read dir %s", dir)
+	Expect(err).NotTo(HaveOccurred(), "read dir %s", dir)
 	names := make([]string, 0, len(ents))
 	for _, e := range ents {
 		names = append(names, e.Name())

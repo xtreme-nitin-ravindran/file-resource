@@ -4,8 +4,8 @@ import (
 	"io"
 	"testing"
 
-	"github.com/onsi/ginkgo/v2"
-	"github.com/onsi/gomega"
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
 
 	"github.com/xtreme-nitin-ravindran/file-resource/resource"
 )
@@ -16,8 +16,8 @@ import (
 // Focus one area:        go test ./resource -ginkgo.focus 'non-strict'
 // Verbose + steps:       go test ./resource -ginkgo.v
 func TestResources(t *testing.T) {
-	gomega.RegisterFailHandler(ginkgo.Fail)
-	ginkgo.RunSpecs(t, "file-resource")
+	RegisterFailHandler(Fail)
+	RunSpecs(t, "file-resource")
 }
 
 // The exact function signatures the spec suite compiles against (see the

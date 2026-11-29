@@ -14,14 +14,14 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/onsi/ginkgo/v2"
-	"github.com/onsi/gomega"
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
 
 	"github.com/xtreme-nitin-ravindran/file-resource/resource"
 )
 
-var _ = ginkgo.Describe("in (get)", func() {
-	ginkgo.It("downloads the payload and writes the full metadata.json record", func() {
+var _ = Describe("in (get)", func() {
+	It("downloads the payload and writes the full metadata.json record", func() {
 		const body = "file content bytes"
 		srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("ETag", `"et-1"`)
@@ -29,23 +29,23 @@ var _ = ginkgo.Describe("in (get)", func() {
 			_, _ = w.Write([]byte(body))
 		})
 
-		dir := ginkgo.GinkgoT().TempDir()
+		dir := GinkgoT().TempDir()
 		req := resource.GetRequest{
 			Source:  resource.Source{URL: srv.URL + "/feed.bin"},
 			Version: resource.Version{Kind: resource.KindETag, Value: `"et-1"`},
 		}
 		stderr := new(strings.Builder)
 		resp, err := resource.In(req, dir, stderr)
-		gomega.Expect(err).NotTo(gomega.HaveOccurred())
+		Expect(err).NotTo(HaveOccurred())
 
-		ginkgo.By("placing the payload at the destination, named after the URL")
+		By("placing the payload at the destination, named after the URL")
 		payload, err := os.ReadFile(filepath.Join(dir, "feed.bin"))
-		gomega.Expect(err).NotTo(gomega.HaveOccurred())
-		gomega.Expect(string(payload)).To(gomega.Equal(body))
+		Expect(err).NotTo(HaveOccurred())
+		Expect(string(payload)).To(Equal(body))
 
-		ginkgo.By("writing the decision record to metadata.json")
+		By("writing the decision record to metadata.json")
 		hash := sha256hex(body)
-		gomega.Expect(readMetadata(filepath.Join(dir, "metadata.json"))).To(gomega.Equal(map[string]any{
+		Expect(readMetadata(filepath.Join(dir, "metadata.json"))).To(Equal(map[string]any{
 			"url":            srv.URL + "/feed.bin",
 			"kind":           "etag",
 			"value":          `"et-1"`,
@@ -58,9 +58,9 @@ var _ = ginkgo.Describe("in (get)", func() {
 			"reason":         "payload downloaded",
 		}))
 
-		ginkgo.By("echoing the requested version and the same record on stdout")
-		gomega.Expect(resp.Version).To(gomega.Equal(req.Version))
-		gomega.Expect(resp.Metadata).To(gomega.Equal([]resource.MetadataField{
+		By("echoing the requested version and the same record on stdout")
+		Expect(resp.Version).To(Equal(req.Version))
+		Expect(resp.Metadata).To(Equal([]resource.MetadataField{
 			{Name: "url", Value: srv.URL + "/feed.bin"},
 			{Name: "kind", Value: "etag"},
 			{Name: "value", Value: `"et-1"`},
@@ -72,74 +72,74 @@ var _ = ginkgo.Describe("in (get)", func() {
 			{Name: "skip_download", Value: "false"},
 			{Name: "reason", Value: "payload downloaded"},
 		}))
-		gomega.Expect(stderr.String()).To(gomega.BeEmpty())
+		Expect(stderr.String()).To(BeEmpty())
 	})
 
-	ginkgo.It("honours destination and filename params, creating directories", func() {
+	It("honours destination and filename params, creating directories", func() {
 		srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
 			_, _ = w.Write([]byte("b"))
 		})
 
-		dir := filepath.Join(ginkgo.GinkgoT().TempDir(), "nested", "new")
+		dir := filepath.Join(GinkgoT().TempDir(), "nested", "new")
 		req := resource.GetRequest{
 			Source:  resource.Source{URL: srv.URL + "/anything"},
 			Version: resource.Version{Kind: resource.KindHash, Value: "abc"},
 			Params:  resource.GetParams{Destination: "sub/dir", Filename: "custom.bin"},
 		}
 		_, err := resource.In(req, dir, io.Discard)
-		gomega.Expect(err).NotTo(gomega.HaveOccurred())
+		Expect(err).NotTo(HaveOccurred())
 
 		payload, err := os.ReadFile(filepath.Join(dir, "sub", "dir", "custom.bin"))
-		gomega.Expect(err).NotTo(gomega.HaveOccurred())
-		gomega.Expect(string(payload)).To(gomega.Equal("b"))
+		Expect(err).NotTo(HaveOccurred())
+		Expect(string(payload)).To(Equal("b"))
 
 		rec := readMetadata(filepath.Join(dir, "sub", "dir", "metadata.json"))
-		gomega.Expect(rec["kind"]).To(gomega.Equal("hash"))
-		gomega.Expect(rec["value"]).To(gomega.Equal("abc"))
+		Expect(rec["kind"]).To(Equal("hash"))
+		Expect(rec["value"]).To(Equal("abc"))
 	})
 
-	ginkgo.It("falls back to 'download' when the URL has no basename", func() {
+	It("falls back to 'download' when the URL has no basename", func() {
 		srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
 			_, _ = w.Write([]byte("x"))
 		})
 
-		dir := ginkgo.GinkgoT().TempDir()
+		dir := GinkgoT().TempDir()
 		req := resource.GetRequest{
 			Source:  resource.Source{URL: srv.URL},
 			Version: resource.Version{Kind: resource.KindHash, Value: sha256hex("x")},
 		}
 		_, err := resource.In(req, dir, io.Discard)
-		gomega.Expect(err).NotTo(gomega.HaveOccurred())
+		Expect(err).NotTo(HaveOccurred())
 		_, err = os.Stat(filepath.Join(dir, "download"))
-		gomega.Expect(err).NotTo(gomega.HaveOccurred())
+		Expect(err).NotTo(HaveOccurred())
 	})
 
-	ginkgo.Describe("with skip_download", func() {
-		ginkgo.It("makes no request and writes metadata.json only", func() {
+	Describe("with skip_download", func() {
+		It("makes no request and writes metadata.json only", func() {
 			srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
 				_, _ = w.Write([]byte("never transferred"))
 			})
 
-			dir := ginkgo.GinkgoT().TempDir()
+			dir := GinkgoT().TempDir()
 			stderr := new(strings.Builder)
 			req := resource.GetRequest{
 				Source:  resource.Source{URL: srv.URL + "/big.bin", SkipDownload: true},
 				Version: resource.Version{Kind: resource.KindETag, Value: `"v1"`},
 			}
 			resp, err := resource.In(req, dir, stderr)
-			gomega.Expect(err).NotTo(gomega.HaveOccurred())
+			Expect(err).NotTo(HaveOccurred())
 
-			ginkgo.By("never contacting the server")
-			gomega.Expect(srv.count()).To(gomega.BeZero())
+			By("never contacting the server")
+			Expect(srv.count()).To(BeZero())
 
-			ginkgo.By("placing nothing but metadata.json")
-			gomega.Expect(listDir(dir)).To(gomega.Equal([]string{"metadata.json"}))
+			By("placing nothing but metadata.json")
+			Expect(listDir(dir)).To(Equal([]string{"metadata.json"}))
 
-			ginkgo.By("echoing the requested version")
-			gomega.Expect(resp.Version).To(gomega.Equal(req.Version))
+			By("echoing the requested version")
+			Expect(resp.Version).To(Equal(req.Version))
 
-			ginkgo.By("writing a record with null response fields and the skip reason")
-			gomega.Expect(readMetadata(filepath.Join(dir, "metadata.json"))).To(gomega.Equal(map[string]any{
+			By("writing a record with null response fields and the skip reason")
+			Expect(readMetadata(filepath.Join(dir, "metadata.json"))).To(Equal(map[string]any{
 				"url":            srv.URL + "/big.bin",
 				"kind":           "etag",
 				"value":          `"v1"`,
@@ -152,8 +152,8 @@ var _ = ginkgo.Describe("in (get)", func() {
 				"reason":         "payload skipped (skip_download)",
 			}))
 
-			ginkgo.By("surfacing the same record on stdout with nulls as empty strings")
-			gomega.Expect(resp.Metadata).To(gomega.Equal([]resource.MetadataField{
+			By("surfacing the same record on stdout with nulls as empty strings")
+			Expect(resp.Metadata).To(Equal([]resource.MetadataField{
 				{Name: "url", Value: srv.URL + "/big.bin"},
 				{Name: "kind", Value: "etag"},
 				{Name: "value", Value: `"v1"`},
@@ -166,31 +166,31 @@ var _ = ginkgo.Describe("in (get)", func() {
 				{Name: "reason", Value: "payload skipped (skip_download)"},
 			}))
 
-			ginkgo.By("warning about the strict + skip_download combination")
-			gomega.Expect(stderr.String()).To(gomega.ContainSubstring("strict"))
-			gomega.Expect(stderr.String()).To(gomega.ContainSubstring("skip_download"))
+			By("warning about the strict + skip_download combination")
+			Expect(stderr.String()).To(ContainSubstring("strict"))
+			Expect(stderr.String()).To(ContainSubstring("skip_download"))
 		})
 	})
 
-	ginkgo.It("writes nothing when the download fails", func() {
+	It("writes nothing when the download fails", func() {
 		srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "gone", http.StatusNotFound)
 		})
 
-		dir := ginkgo.GinkgoT().TempDir()
+		dir := GinkgoT().TempDir()
 		req := resource.GetRequest{
 			Source:  resource.Source{URL: srv.URL + "/missing"},
 			Version: resource.Version{Kind: resource.KindHash, Value: "x"},
 		}
 		_, err := resource.In(req, dir, io.Discard)
-		gomega.Expect(err).To(gomega.HaveOccurred())
+		Expect(err).To(HaveOccurred())
 
 		_, statErr := os.Stat(filepath.Join(dir, "metadata.json"))
-		gomega.Expect(os.IsNotExist(statErr)).To(gomega.BeTrue(), "no metadata.json may be written when the payload failed")
-		gomega.Expect(listDir(dir)).To(gomega.BeEmpty())
+		Expect(os.IsNotExist(statErr)).To(BeTrue(), "no metadata.json may be written when the payload failed")
+		Expect(listDir(dir)).To(BeEmpty())
 	})
 
-	ginkgo.It("sends configured headers", func() {
+	It("sends configured headers", func() {
 		srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
 			if r.Header.Get("Authorization") != "Bearer sekrit" {
 				w.WriteHeader(http.StatusUnauthorized)
@@ -199,7 +199,7 @@ var _ = ginkgo.Describe("in (get)", func() {
 			_, _ = w.Write([]byte("protected"))
 		})
 
-		dir := ginkgo.GinkgoT().TempDir()
+		dir := GinkgoT().TempDir()
 		req := resource.GetRequest{
 			Source: resource.Source{
 				URL:     srv.URL + "/auth",
@@ -208,53 +208,53 @@ var _ = ginkgo.Describe("in (get)", func() {
 			Version: resource.Version{Kind: resource.KindHash, Value: "x"},
 		}
 		_, err := resource.In(req, dir, io.Discard)
-		gomega.Expect(err).NotTo(gomega.HaveOccurred())
+		Expect(err).NotTo(HaveOccurred())
 
 		payload, err := os.ReadFile(filepath.Join(dir, "auth"))
-		gomega.Expect(err).NotTo(gomega.HaveOccurred())
-		gomega.Expect(string(payload)).To(gomega.Equal("protected"))
+		Expect(err).NotTo(HaveOccurred())
+		Expect(string(payload)).To(Equal("protected"))
 	})
 
-	ginkgo.It("hashes the downloaded body even in non-strict mode", func() {
+	It("hashes the downloaded body even in non-strict mode", func() {
 		srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("ETag", `"v1"`)
 			_, _ = w.Write([]byte("data"))
 		})
 
-		dir := ginkgo.GinkgoT().TempDir()
+		dir := GinkgoT().TempDir()
 		req := resource.GetRequest{
 			Source:  resource.Source{URL: srv.URL + "/f", Strict: boolPtr(false)},
 			Version: resource.Version{Kind: resource.KindETag, Value: `"v1"`},
 		}
 		_, err := resource.In(req, dir, io.Discard)
-		gomega.Expect(err).NotTo(gomega.HaveOccurred())
+		Expect(err).NotTo(HaveOccurred())
 
 		rec := readMetadata(filepath.Join(dir, "metadata.json"))
-		gomega.Expect(rec["strict"]).To(gomega.BeFalse())
-		gomega.Expect(rec["hash"]).To(gomega.Equal(sha256hex("data")),
+		Expect(rec["strict"]).To(BeFalse())
+		Expect(rec["hash"]).To(Equal(sha256hex("data")),
 			"a body that was downloaded is always hashed and reported")
-		gomega.Expect(rec["reason"]).To(gomega.Equal("payload downloaded"))
+		Expect(rec["reason"]).To(Equal("payload downloaded"))
 	})
 
-	ginkgo.It("records weak ETags verbatim", func() {
+	It("records weak ETags verbatim", func() {
 		srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("ETag", `W/"w1"`)
 			_, _ = w.Write([]byte("d"))
 		})
 
-		dir := ginkgo.GinkgoT().TempDir()
+		dir := GinkgoT().TempDir()
 		req := resource.GetRequest{
 			Source:  resource.Source{URL: srv.URL + "/f", Strict: boolPtr(false)},
 			Version: resource.Version{Kind: resource.KindHash, Value: sha256hex("d")},
 		}
 		_, err := resource.In(req, dir, io.Discard)
-		gomega.Expect(err).NotTo(gomega.HaveOccurred())
+		Expect(err).NotTo(HaveOccurred())
 
 		rec := readMetadata(filepath.Join(dir, "metadata.json"))
-		gomega.Expect(rec["etag"]).To(gomega.Equal(`W/"w1"`), "the raw header, including W/ and quotes")
+		Expect(rec["etag"]).To(Equal(`W/"w1"`), "the raw header, including W/ and quotes")
 	})
 
-	ginkgo.It("follows redirects and records final-hop metadata", func() {
+	It("follows redirects and records final-hop metadata", func() {
 		srv := newRecorder(func(w http.ResponseWriter, r *http.Request) {
 			switch r.URL.Path {
 			case "/start":
@@ -266,19 +266,19 @@ var _ = ginkgo.Describe("in (get)", func() {
 			}
 		})
 
-		dir := ginkgo.GinkgoT().TempDir()
+		dir := GinkgoT().TempDir()
 		req := resource.GetRequest{
 			Source:  resource.Source{URL: srv.URL + "/start", Strict: boolPtr(false)},
 			Version: resource.Version{Kind: resource.KindETag, Value: `"fin"`},
 		}
 		_, err := resource.In(req, dir, io.Discard)
-		gomega.Expect(err).NotTo(gomega.HaveOccurred())
+		Expect(err).NotTo(HaveOccurred())
 
 		rec := readMetadata(filepath.Join(dir, "metadata.json"))
-		gomega.Expect(rec["url"]).To(gomega.Equal(srv.URL+"/start"), "the source URL as configured")
-		gomega.Expect(rec["etag"]).To(gomega.Equal(`"fin"`), "validators come from the final hop")
-		gomega.Expect(rec["hash"]).To(gomega.Equal(sha256hex("payload")))
+		Expect(rec["url"]).To(Equal(srv.URL+"/start"), "the source URL as configured")
+		Expect(rec["etag"]).To(Equal(`"fin"`), "validators come from the final hop")
+		Expect(rec["hash"]).To(Equal(sha256hex("payload")))
 		_, err = os.Stat(filepath.Join(dir, "start"))
-		gomega.Expect(err).NotTo(gomega.HaveOccurred(), "the payload is named after the configured URL")
+		Expect(err).NotTo(HaveOccurred(), "the payload is named after the configured URL")
 	})
 })

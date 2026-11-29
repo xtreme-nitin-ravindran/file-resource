@@ -81,7 +81,10 @@ package resource_test
 //   A strict check warns to stderr when Content-Length >= 100 MiB
 //   (104857600 bytes).
 //   A non-strict check transfers zero body bytes (HEAD, possibly
-//   conditional; GET only when the check must hash).
+//   conditional; a server that does not implement HEAD is retried with a
+//   conditional GET; a full GET only when the check must hash). An ETag is
+//   trusted only when stable across two samples: a check about to emit a
+//   version re-samples once, and a rotating ETag falls back to the hash.
 //   On a cross-origin redirect ALL configured headers are dropped.
 //   get does not verify the payload hash against the requested version; it
 //   reports the hash of what it actually downloaded.
@@ -97,29 +100,29 @@ package resource_test
 import (
 	"encoding/json"
 
-	"github.com/onsi/ginkgo/v2"
-	"github.com/onsi/gomega"
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
 
 	"github.com/xtreme-nitin-ravindran/file-resource/resource"
 )
 
-var _ = ginkgo.Describe("Contract: API and wire formats", func() {
-	ginkgo.It("marshals versions as a {kind, value} object", func() {
+var _ = Describe("Contract: API and wire formats", func() {
+	It("marshals versions as a {kind, value} object", func() {
 		b, err := json.Marshal(resource.Version{Kind: resource.KindETag, Value: `"v1"`})
-		gomega.Expect(err).NotTo(gomega.HaveOccurred())
+		Expect(err).NotTo(HaveOccurred())
 
 		var m map[string]string
-		gomega.Expect(json.Unmarshal(b, &m)).To(gomega.Succeed())
-		gomega.Expect(m).To(gomega.Equal(map[string]string{"kind": "etag", "value": `"v1"`}))
+		Expect(json.Unmarshal(b, &m)).To(Succeed())
+		Expect(m).To(Equal(map[string]string{"kind": "etag", "value": `"v1"`}))
 	})
 
-	ginkgo.It("unmarshals versions", func() {
+	It("unmarshals versions", func() {
 		var v resource.Version
-		gomega.Expect(json.Unmarshal([]byte(`{"kind":"hash","value":"abc123"}`), &v)).To(gomega.Succeed())
-		gomega.Expect(v).To(gomega.Equal(resource.Version{Kind: resource.KindHash, Value: "abc123"}))
+		Expect(json.Unmarshal([]byte(`{"kind":"hash","value":"abc123"}`), &v)).To(Succeed())
+		Expect(v).To(Equal(resource.Version{Kind: resource.KindHash, Value: "abc123"}))
 	})
 
-	ginkgo.It("unmarshals the full source block", func() {
+	It("unmarshals the full source block", func() {
 		in := `{
 			"url": "https://example.com/f.bin",
 			"strict": false,
@@ -129,78 +132,78 @@ var _ = ginkgo.Describe("Contract: API and wire formats", func() {
 			"timeout_seconds": 5
 		}`
 		var s resource.Source
-		gomega.Expect(json.Unmarshal([]byte(in), &s)).To(gomega.Succeed())
+		Expect(json.Unmarshal([]byte(in), &s)).To(Succeed())
 
-		gomega.Expect(s.URL).To(gomega.Equal("https://example.com/f.bin"))
-		gomega.Expect(s.Strict).NotTo(gomega.BeNil(), "an explicit strict:false must be preserved (nil means the default)")
-		gomega.Expect(*s.Strict).To(gomega.BeFalse())
-		gomega.Expect(s.SkipDownload).To(gomega.BeTrue())
-		gomega.Expect(s.SkipTLSVerify).To(gomega.BeTrue())
-		gomega.Expect(s.Headers).To(gomega.Equal(map[string]string{"A": "B"}))
-		gomega.Expect(s.TimeoutSeconds).To(gomega.Equal(5))
+		Expect(s.URL).To(Equal("https://example.com/f.bin"))
+		Expect(s.Strict).NotTo(BeNil(), "an explicit strict:false must be preserved (nil means the default)")
+		Expect(*s.Strict).To(BeFalse())
+		Expect(s.SkipDownload).To(BeTrue())
+		Expect(s.SkipTLSVerify).To(BeTrue())
+		Expect(s.Headers).To(Equal(map[string]string{"A": "B"}))
+		Expect(s.TimeoutSeconds).To(Equal(5))
 	})
 
-	ginkgo.It("omits strict from the wire when unset", func() {
+	It("omits strict from the wire when unset", func() {
 		b, err := json.Marshal(resource.Source{URL: "u"})
-		gomega.Expect(err).NotTo(gomega.HaveOccurred())
+		Expect(err).NotTo(HaveOccurred())
 
 		var m map[string]any
-		gomega.Expect(json.Unmarshal(b, &m)).To(gomega.Succeed())
-		gomega.Expect(m).NotTo(gomega.HaveKey("strict"))
+		Expect(json.Unmarshal(b, &m)).To(Succeed())
+		Expect(m).NotTo(HaveKey("strict"))
 	})
 
-	ginkgo.It("unmarshals a check request carrying a version", func() {
+	It("unmarshals a check request carrying a version", func() {
 		var req resource.CheckRequest
 		in := `{"source": {"url": "https://example.com/f.bin"}, "version": {"kind": "etag", "value": "x"}}`
-		gomega.Expect(json.Unmarshal([]byte(in), &req)).To(gomega.Succeed())
+		Expect(json.Unmarshal([]byte(in), &req)).To(Succeed())
 
-		gomega.Expect(req.Source.URL).To(gomega.Equal("https://example.com/f.bin"))
-		gomega.Expect(req.Version).NotTo(gomega.BeNil())
-		gomega.Expect(*req.Version).To(gomega.Equal(resource.Version{Kind: "etag", Value: "x"}))
+		Expect(req.Source.URL).To(Equal("https://example.com/f.bin"))
+		Expect(req.Version).NotTo(BeNil())
+		Expect(*req.Version).To(Equal(resource.Version{Kind: "etag", Value: "x"}))
 	})
 
-	ginkgo.It("treats a first check (no version key) as a nil version", func() {
+	It("treats a first check (no version key) as a nil version", func() {
 		var first resource.CheckRequest
-		gomega.Expect(json.Unmarshal([]byte(`{"source": {"url": "https://example.com/f.bin"}}`), &first)).To(gomega.Succeed())
-		gomega.Expect(first.Version).To(gomega.BeNil())
+		Expect(json.Unmarshal([]byte(`{"source": {"url": "https://example.com/f.bin"}}`), &first)).To(Succeed())
+		Expect(first.Version).To(BeNil())
 	})
 
-	ginkgo.It("unmarshals a get request with params", func() {
+	It("unmarshals a get request with params", func() {
 		var req resource.GetRequest
 		in := `{
 			"source": {"url": "https://example.com/f.bin"},
 			"version": {"kind": "hash", "value": "abc"},
 			"params": {"destination": "sub", "filename": "x.bin"}
 		}`
-		gomega.Expect(json.Unmarshal([]byte(in), &req)).To(gomega.Succeed())
+		Expect(json.Unmarshal([]byte(in), &req)).To(Succeed())
 
-		gomega.Expect(req.Version).To(gomega.Equal(resource.Version{Kind: "hash", Value: "abc"}))
-		gomega.Expect(req.Params.Destination).To(gomega.Equal("sub"))
-		gomega.Expect(req.Params.Filename).To(gomega.Equal("x.bin"))
+		Expect(req.Version).To(Equal(resource.Version{Kind: "hash", Value: "abc"}))
+		Expect(req.Params.Destination).To(Equal("sub"))
+		Expect(req.Params.Filename).To(Equal("x.bin"))
 	})
 
-	ginkgo.It("unmarshals a bare put request and preserves params verbatim", func() {
+	It("unmarshals a bare put request and preserves params verbatim", func() {
 		var req resource.PutRequest
-		gomega.Expect(json.Unmarshal([]byte(`{"source": {"url": "https://example.com/f.bin"}, "params": {"nested": [1,2]}}`), &req)).To(gomega.Succeed())
+		Expect(json.Unmarshal([]byte(`{"source": {"url": "https://example.com/f.bin"}, "params": {"nested": [1,2]}}`), &req)).To(Succeed())
 
-		gomega.Expect(req.Version).To(gomega.BeNil())
-		gomega.Expect(string(req.Params)).To(gomega.Equal(`{"nested": [1,2]}`))
+		Expect(req.Version).To(BeNil())
+		Expect(string(req.Params)).To(Equal(`{"nested": [1,2]}`))
 	})
 
-	ginkgo.It("marshals responses as {version, metadata}", func() {
+	It("marshals responses as {version, metadata}", func() {
 		b, err := json.Marshal(resource.Response{
 			Version:  resource.Version{Kind: resource.KindHash, Value: "abc"},
 			Metadata: []resource.MetadataField{{Name: "strict", Value: "true"}},
 		})
-		gomega.Expect(err).NotTo(gomega.HaveOccurred())
+		Expect(err).NotTo(HaveOccurred())
 
 		var m map[string]any
-		gomega.Expect(json.Unmarshal(b, &m)).To(gomega.Succeed())
-		gomega.Expect(m).To(gomega.HaveKeyWithValue("version", gomega.HaveKeyWithValue("kind", "hash")))
-		gomega.Expect(m["version"].(map[string]any)["value"]).To(gomega.Equal("abc"))
-		gomega.Expect(m).To(gomega.HaveKey("metadata"))
+		Expect(json.Unmarshal(b, &m)).To(Succeed())
+		Expect(m).To(HaveKeyWithValue("version", HaveKeyWithValue("kind", "hash")))
+		Expect(m["version"].(map[string]any)["value"]).To(Equal("abc"))
+		Expect(m).To(HaveKey("metadata"))
 		md := m["metadata"].([]any)
-		gomega.Expect(md).To(gomega.HaveLen(1))
-		gomega.Expect(md[0]).To(gomega.Equal(map[string]any{"name": "strict", "value": "true"}))
+		Expect(md).To(HaveLen(1))
+		Expect(md[0]).To(Equal(map[string]any{"name": "strict", "value": "true"}))
 	})
 })
