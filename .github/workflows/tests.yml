@@ -65,6 +65,16 @@ jobs:
           docker push xnitinx/file-resource:latest
           docker push xnitinx/file-resource:${GITHUB_SHA::7}
 
+      - name: Docker Scout quickview
+        # Non-blocking: reports the vulnerability summary without failing
+        # the publish, so a Scout hiccup can never block a main push.
+        uses: docker/scout-action@v1
+        with:
+          command: quickview
+          image: xnitinx/file-resource:latest
+          dockerhub-user: ${{ secrets.DOCKERHUB_USERNAME }}
+          dockerhub-password: ${{ secrets.DOCKERHUB_TOKEN }}
+
   tests:
     name: Tests
     runs-on: ubuntu-latest
