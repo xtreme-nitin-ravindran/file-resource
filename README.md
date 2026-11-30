@@ -218,20 +218,6 @@ docker build -t xnitinx/file-resource .
 The image publishes `/opt/resource/{check,in,out}` — one binary, symlinked,
 dispatching on how it is invoked.
 
-### Publishing to Docker Hub
-
-On every push to `main` (after lint, build, and tests pass), the
-`Publish Docker image` job pushes `xnitinx/file-resource` as `latest` plus a
-short-SHA tag. It needs two repository secrets:
-
-- `DOCKERHUB_USERNAME` — the `xnitinx` Docker Hub account.
-- `DOCKERHUB_TOKEN` — a Docker Hub access token (not the account password).
-
-```sh
-gh secret set DOCKERHUB_USERNAME --body xnitinx
-gh secret set DOCKERHUB_TOKEN     --body <access-token>
-```
-
 ### Contributing
 
 Please make all pull requests to the `main` branch and ensure tests pass
