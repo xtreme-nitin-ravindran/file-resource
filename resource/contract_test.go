@@ -31,6 +31,10 @@ package resource_test
 //       SkipTLSVerify  bool              `json:"skip_tls_verify,omitempty"`
 //       Headers        map[string]string `json:"headers,omitempty"`
 //       TimeoutSeconds int               `json:"timeout_seconds,omitempty"`
+//       Username       string            `json:"username,omitempty"`
+//       Password       string            `json:"password,omitempty"`
+//       SFTPPrivateKey string            `json:"sftp_private_key,omitempty"`
+//       SFTPKnownHosts string            `json:"sftp_known_hosts,omitempty"`
 //   }
 //
 //   type Version struct{ Kind, Value string }   // json tags: kind, value
@@ -141,6 +145,23 @@ var _ = Describe("Contract: API and wire formats", func() {
 		Expect(s.SkipTLSVerify).To(BeTrue())
 		Expect(s.Headers).To(Equal(map[string]string{"A": "B"}))
 		Expect(s.TimeoutSeconds).To(Equal(5))
+	})
+
+	It("unmarshals the ftp/sftp credential fields", func() {
+		in := `{
+			"url": "sftp://example.com/f.bin",
+			"username": "u",
+			"password": "p",
+			"sftp_private_key": "k",
+			"sftp_known_hosts": "hk"
+		}`
+		var s resource.Source
+		Expect(json.Unmarshal([]byte(in), &s)).To(Succeed())
+
+		Expect(s.Username).To(Equal("u"))
+		Expect(s.Password).To(Equal("p"))
+		Expect(s.SFTPPrivateKey).To(Equal("k"))
+		Expect(s.SFTPKnownHosts).To(Equal("hk"))
 	})
 
 	It("omits strict from the wire when unset", func() {
