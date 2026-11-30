@@ -38,6 +38,33 @@ jobs:
       - name: Build the resource image
         run: docker build -t xnitinx/file-resource .
 
+  publish:
+    name: Publish Docker image
+    # Docker Hub gets exactly what main carries after every check passes;
+    # pull requests keep the build-only job above (no secrets, no push).
+    if: github.ref == 'refs/heads/main'
+    needs: [lint, docker, tests]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          # Repo secrets: DOCKERHUB_USERNAME (the xnitinx account) and a
+          # DOCKERHUB_TOKEN access token (not the account password).
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build and push the resource image
+        # latest is what the README resource_types: blocks consume; the
+        # short-SHA tag keeps every published main build addressable.
+        run: |
+          docker build -t xnitinx/file-resource:latest -t xnitinx/file-resource:${GITHUB_SHA::7} .
+          docker push xnitinx/file-resource:latest
+          docker push xnitinx/file-resource:${GITHUB_SHA::7}
+
   tests:
     name: Tests
     runs-on: ubuntu-latest
