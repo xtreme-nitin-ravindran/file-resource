@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
-	"net/http"
 	"net/url"
 	"os"
 	"path"
@@ -45,24 +44,26 @@ func In(request GetRequest, dir string, stderr io.Writer) (Response, error) {
 		return Response{Version: request.Version, Metadata: rec.fields()}, nil
 	}
 
-	h := newHTTPGetter(src)
-	resp, err := h.do(http.MethodGet, src.URL, "")
+	f, err := newFileFetcher(src)
 	if err != nil {
 		return Response{}, err
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return Response{}, fmt.Errorf("unexpected HTTP status %s", resp.Status)
-	}
+	defer f.Close()
 
-	if etag := resp.Header.Get("ETag"); etag != "" {
-		rec.ETag = &etag
+	res, err := f.Fetch()
+	if err != nil {
+		return Response{}, err
 	}
-	if lm := resp.Header.Get("Last-Modified"); lm != "" {
-		rec.LastModified = &lm
+	defer res.Body.Close()
+
+	if res.ETag != "" {
+		rec.ETag = &res.ETag
 	}
-	if resp.ContentLength >= 0 {
-		cl := resp.ContentLength
+	if res.LastModified != "" {
+		rec.LastModified = &res.LastModified
+	}
+	if res.ContentLength >= 0 {
+		cl := res.ContentLength
 		rec.ContentLength = &cl
 	}
 
@@ -94,7 +95,7 @@ func In(request GetRequest, dir string, stderr io.Writer) (Response, error) {
 		_ = tmp.Close()
 		_ = os.Remove(tmpName)
 	}
-	if _, err := io.Copy(io.MultiWriter(tmp, sum), resp.Body); err != nil {
+	if _, err := io.Copy(io.MultiWriter(tmp, sum), res.Body); err != nil {
 		abort()
 		return Response{}, fmt.Errorf("download: %w", err)
 	}

@@ -22,11 +22,41 @@ func Check(request CheckRequest, stderr io.Writer) ([]Version, error) {
 	}
 	warnCosts(src, stderr)
 
+	// Non-http transports have no usable cheap validator: strict and
+	// non-strict both hash (the lean model of PRD §13.1).
+	if s := schemeOf(src.URL); s == "ftp" || s == "ftps" || s == "sftp" {
+		f, err := newFileFetcher(src)
+		if err != nil {
+			return nil, err
+		}
+		defer f.Close()
+		return checkHashedFile(f, request.Version)
+	}
+
 	h := newHTTPGetter(src)
 	if effectiveStrict(src) {
 		return checkStrict(h, src, request.Version, stderr)
 	}
 	return checkNonStrict(h, src, request.Version)
+}
+
+// checkHashedFile versions a non-http source on the content hash.
+func checkHashedFile(f fileFetcher, prev *Version) ([]Version, error) {
+	res, err := f.Fetch()
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+
+	hash, err := hashReader(res.Body)
+	if err != nil {
+		return nil, err
+	}
+	cur := Version{Kind: KindHash, Value: hash}
+	if prev == nil || prev.Kind != KindHash || prev.Value != hash {
+		return []Version{cur}, nil
+	}
+	return []Version{}, nil
 }
 
 // checkStrict sends an unconditional GET, hashes the body, and fires only
@@ -176,8 +206,13 @@ func usableETag(etag string) bool {
 }
 
 func hashResponseBody(resp *http.Response) (string, error) {
+	return hashReader(resp.Body)
+}
+
+// hashReader hashes a stream in full.
+func hashReader(r io.Reader) (string, error) {
 	sum := sha256.New()
-	if _, err := io.Copy(sum, resp.Body); err != nil {
+	if _, err := io.Copy(sum, r); err != nil {
 		return "", fmt.Errorf("read body: %w", err)
 	}
 	return hex.EncodeToString(sum.Sum(nil)), nil
