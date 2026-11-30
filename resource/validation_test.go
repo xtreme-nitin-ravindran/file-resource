@@ -37,12 +37,22 @@ var _ = Describe("source validation", func() {
 		Expect(err).To(MatchError(ContainSubstring("invalid url")))
 	})
 
+	It("requires a username for sftp", func() {
+		_, err := resource.Check(resource.CheckRequest{Source: resource.Source{URL: "sftp://host/f.bin", Password: "pass"}}, io.Discard)
+		Expect(err).To(MatchError(ContainSubstring("username is required")))
+	})
+
+	It("requires password or private key for sftp", func() {
+		_, err := resource.Check(resource.CheckRequest{Source: resource.Source{URL: "sftp://host/f.bin", Username: "user"}}, io.Discard)
+		Expect(err).To(MatchError(ContainSubstring("password or sftp_private_key")))
+	})
+
 	DescribeTable("rejects non-http(s) schemes",
 		func(u string) {
 			_, err := resource.Check(resource.CheckRequest{Source: resource.Source{URL: u}}, io.Discard)
 			Expect(err).To(HaveOccurred())
 		},
-		Entry("ftp", "ftp://host/f.bin"),
+		Entry("gopher", "gopher://host/f.bin"),
 		Entry("file", "file:///etc/passwd"),
 		Entry("no scheme at all", "host.example.com/f.bin"),
 	)

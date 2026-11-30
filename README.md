@@ -2,9 +2,9 @@
 
 [![Coverage](https://img.shields.io/badge/coverage-100.0%25-brightgreen)](https://github.com/xtreme-nitin-ravindran/file-resource/actions/workflows/tests.yml)
 
-Watches a single URL-addressable file (`http`/`https`) and turns "is this
-file different" into a Concourse version. Two modes answer that question
-differently:
+Watches a single URL-addressable file (`http`/`https`/`ftp`/`ftps`/`sftp`)
+and turns "is this file different" into a Concourse version. Two modes answer
+that question differently:
 
 * **strict** (default) versions on the full-body content hash — a new
   version fires only when the bytes change.
@@ -48,6 +48,16 @@ leaving the fetch to an out-of-band process.
 * `timeout_seconds`: *Optional. Default `30`.* Per-request timeout, applied
   independently to each hop of a redirect chain.
 
+* `username` / `password`: *Optional.* Credentials for `ftp`/`ftps`/`sftp`
+  auth. FTP and FTPS default to an anonymous login when `username` is unset.
+
+* `sftp_private_key`: *Optional.* Unencrypted PEM private key for `sftp`
+  public-key auth (an alternative to `password`).
+
+* `sftp_known_hosts`: *Optional.* Inline `authorized_keys`-format entries
+  pinning the SFTP server's host key. When unset the key is not verified and
+  a warning is emitted.
+
 ### Warnings
 
 The resource warns (to stderr, non-fatal) but never refuses to run:
@@ -56,6 +66,9 @@ The resource warns (to stderr, non-fatal) but never refuses to run:
   cost while `get` places nothing.
 * A strict `check` whose `Content-Length` is 100 MiB or more — every check
   re-downloads that much.
+* A plain `ftp://` source — credentials and payload travel in cleartext.
+* An `sftp://` source without `sftp_known_hosts` — the server key is not
+  verified.
 
 ## Behavior
 
@@ -72,6 +85,10 @@ The first check seeds a baseline version and fires nothing. Afterwards:
   to the hash.
 
 Flipping `strict` between runs flips the version kind once — intended.
+
+`ftp`/`ftps`/`sftp` sources are always hash-only: strict and non-strict both
+download and hash, because those transports offer no usable cheap validator
+(PRD §13.1).
 
 ### `in`: Fetch the file (or don't)
 

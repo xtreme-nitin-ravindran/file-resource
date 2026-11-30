@@ -21,6 +21,14 @@ type Source struct {
 	SkipTLSVerify  bool              `json:"skip_tls_verify,omitempty"`
 	Headers        map[string]string `json:"headers,omitempty"`
 	TimeoutSeconds int               `json:"timeout_seconds,omitempty"`
+
+	// Credentials for ftp/ftps/sftp sources. Username and Password serve
+	// FTP, FTPS, and SFTP password auth; the SFTP keys are SSH-specific and
+	// ignored by http(s) sources.
+	Username       string `json:"username,omitempty"`
+	Password       string `json:"password,omitempty"`
+	SFTPPrivateKey string `json:"sftp_private_key,omitempty"` // unencrypted PEM
+	SFTPKnownHosts string `json:"sftp_known_hosts,omitempty"` // inline authorized_keys-format entries
 }
 
 // Version is a single resource version.
