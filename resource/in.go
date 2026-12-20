@@ -12,6 +12,12 @@ import (
 )
 
 // In implements the in (get) command.
+// createTemp is the seam for the otherwise-unreachable error path: the
+// runner's workdir is writable, and the newer cover tools split the
+// error return out of the covered call — the internal-package spec
+// overrides this to prove the error surfaces.
+var createTemp = os.CreateTemp
+
 func In(request GetRequest, dir string, stderr io.Writer) (Response, error) {
 	src := request.Source
 	if err := validateSource(src); err != nil {
@@ -86,7 +92,7 @@ func In(request GetRequest, dir string, stderr io.Writer) (Response, error) {
 	// leaves the destination untouched and metadata.json only ever appears
 	// after the payload is complete.
 	sum := sha256.New()
-	tmp, err := os.CreateTemp(dest, ".payload-*")
+	tmp, err := createTemp(dest, ".payload-*")
 	if err != nil {
 		return Response{}, err
 	}
