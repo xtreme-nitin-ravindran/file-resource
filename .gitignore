@@ -1,2 +1,59 @@
-# build artifact
+# Canonical docs and machine-specific settings — never committed.
+/PRD.md
+/docs/SECURITY.md
+.zed/settings.json
+
+# Repository scratch — the one in-repo directory for temporary work.
+/tmp/
+
+# Local environment and secrets — machine-specific, never committed.
+.env
+.env.*
+!.env.example
+.pipeline.env
+*.local
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.venv/
+.coverage
+htmlcov/
+
+# Go
+/bin/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+/vendor/
+*.prof
+coverage.out
+coverage.html
+
+# Node and web builds
+node_modules/
+.wrangler/
+
+# Caches
+.cache/
+/.cache/
+
+# Editor and OS files
+.DS_Store
+.idea/
+.vscode/
+*.swp
+.localized
+__MACOSX/
+.AppleDouble
+.LSOverride
+Icon?
+
+# Repository-specific rules follow.
 /file-resource
