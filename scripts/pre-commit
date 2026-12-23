@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+if ! command -v gitleaks >/dev/null 2>&1; then
+    printf '%s\n' 'Install the approved Gitleaks CLI before committing.' >&2
+    exit 1
+fi
+# A scanner can exit successfully after its Git subprocess fails.
+if ! git diff --cached --patch --no-ext-diff --no-textconv -- >/dev/null; then
+    printf '%s\n' 'Unable to read staged changes. Refusing to commit.' >&2
+    exit 1
+fi
+exec gitleaks git --staged --redact=100
