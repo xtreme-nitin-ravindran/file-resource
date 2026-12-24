@@ -13,7 +13,7 @@ COPY . .
 RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /out/file-resource .
 
 # Runtime stage
-FROM alpine:3.21
+FROM alpine:3.25
 RUN apk add --no-cache ca-certificates
 COPY --from=build /out/file-resource /opt/resource/file-resource
 RUN ln -s /opt/resource/file-resource /opt/resource/check \
