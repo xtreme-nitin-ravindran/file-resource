@@ -1,0 +1,23 @@
+# Dependabot version updates for file-resource.
+#
+# PRs are human-reviewed and human-merged — never auto-merged. The repo is
+# code-only (Story 50), so there is no github-actions entry.
+version: 2
+updates:
+  - package-ecosystem: "gomod"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    commit-message:
+      prefix: "deps"
+    labels:
+      - "dependencies"
+
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    commit-message:
+      prefix: "deps"
+    labels:
+      - "dependencies"
