@@ -1,7 +1,7 @@
 #!/bin/sh
 # Checkout lease — one agent session per checkout (see AGENTS.md).
 #
-# Usage (run from the checkout root):
+# Usage (works from any working directory):
 #   scripts/checkout-lease.sh claim <agent-id>
 #   scripts/checkout-lease.sh release <agent-id>
 #   scripts/checkout-lease.sh status
@@ -9,10 +9,14 @@
 # The lease lives in the gitignored tmp/ directory, so it never enters the
 # index and survives branch switches in this checkout. `mkdir` is atomic:
 # two simultaneous claims cannot both succeed, so a second session is
-# deterministically refused instead of racing the first.
+# deterministically refused instead of racing the first. The repository root
+# is resolved from the script path, not the caller's working directory.
 set -eu
 
-cd "$(git rev-parse --show-toplevel)"
+script_dir=$(dirname -- "$0")
+script_dir=$(cd "$script_dir" && pwd)
+repo_root=$(git -C "$script_dir" rev-parse --show-toplevel)
+cd "$repo_root"
 LEASE_DIR="tmp/.checkout-lease"
 
 claim() {
